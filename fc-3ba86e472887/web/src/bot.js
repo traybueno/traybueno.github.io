@@ -8,7 +8,7 @@
  * looks a few moves further along its own turn (a deploy, an instant and an attack are one turn) before picking. The profiles differ in how far they
  * look, how much noise there is in their judgement, how much a threat counts, how often they settle for a lesser move, and whether they weigh the answer.
  */
-import { legalMoves, apply, isGuarded, hasPortal, hasResolve, locate, canStrike, guardiansOf } from '../../src/index.js?v=42b2104';
+import { legalMoves, apply, isGuarded, hasPortal, hasResolve, locate, canStrike, guardiansOf } from '../../src/index.js?v=f047784';
 
 /** Bumped whenever a profile or `evaluate` changes, so saved game logs say which bots played them. bots/19 (19 Nov 2026, bot update for the day's rules): a Shadow Step counts with any Knight or Maniac, spent too, once per copy wound; a spent Heart under a Lantern Keeper is not opened by taking its Guardians off; Behind You counts against Guardians; open devices count as exposed (one hit defeats them); Heaven's Resolve is worth more with defenders on the board. bots/18 (19 Nov 2026, spent audit): a spent Angel still saves and a spent Keeper still lights, so both keep most of their value; a spent Maniac counts as an attacker. bots/17 (19 Nov 2026): one free Guardian move a turn; it is judged where it leaves the Guardian when the turn ends (see `chooseMove`). bots/16 had a loop guard for unlimited moves, no longer needed. */
 export const BOT_VERSION = 'bots/19';
@@ -27,6 +27,10 @@ export const PROFILES = {
 };
 
 // ---- how good a position is ----------------------------------------------------------------------------------------------------------------
+/** Is this game played in the simple-tokyo mode (src/rules-simple.js)? There a turn is one card, one wound spell and one thing per card on the table, so attacks are counted per attacker. */
+const simple = (s) => s.settings?.mode === 'simple-tokyo';
+/** simple-tokyo: can card `c` still act this turn (`now`), i.e. it did not arrive or act this turn? On a fresh turn every card can. */
+const live = (s, now) => (c) => !now || c.t !== s.turnNumber;
 const READY_VALUE = { knight: 4, maniac: 6, angel: 3.2, guardian: 1.8, lantern: 2.6 }, SPENT_VALUE = { knight: 2.6, maniac: 4, angel: 2, guardian: 1.1, lantern: 1.6 };
 // Since bots/13 (18 Nov 2026: Recover stands only attackers) a spent Guardian, Angel or Lantern Keeper stays spent until a Rally, so it is worth much less than
 // its ready value. Since bots/18 (spent audit) a spent Angel still saves and a spent Keeper still lights, like a spent Guardian still guards, so each keeps most of it
@@ -68,7 +72,22 @@ const usable = (s, now) => ({ field: !now || (!s.used.field && s.phase !== 'bonu
 // owner's Lantern Keeper), but a Shadow Step takes ANY Knight or Maniac, ready or spent (the rule since 18 Nov 2026), and every Shadow Step wound is one more
 // sequence, by the same creature if need be. Before bots/19 a Shadow Step was counted only for a second, ready attacker and only once, so a lone spent Knight
 // with a Shadow Step wound looked harmless, and two wound Shadow Steps counted as one.
-const strikes = (s, P, now = false, own = false) => {
+const strikes = (s, P, now = false, own = false, shadowOnly = false) => (simple(s) ? strikesSimple(s, P, now, shadowOnly) : strikesOriginal(s, P, now, own));
+/**
+ * simple-tokyo (one thing a turn, since 29 Nov 2026): a turn is EITHER one attacker's attacks (a Maniac's two) OR one released Chain, whose Shadow Steps
+ * each send an attacker. `shadowOnly`: only the Chain counts (the way to the target is open only through the Chain or a Warp Portal). Mid-Chain only what is
+ * left in it counts; mid-bonus, the one attack on offer.
+ */
+const strikesSimple = (s, P, now, shadowOnly) => {
+  const atk = P.field.filter((c) => c.key === 'knight' || c.key === 'maniac');
+  if (!atk.length) return { n: 0, by: 0 };
+  if (now && s.phase === 'bonus') return { n: 1, by: 1 };
+  const best = Math.max(...atk.map((c) => (c.key === 'maniac' ? 2 : 1))), shadows = P.chain.filter((c) => c.key === 'shadow').length;
+  const chain = { n: shadows * best, by: Math.min(atk.length, shadows) };
+  if ((now && s.phase === 'chain') || shadowOnly) return chain;
+  return { n: Math.max(best, chain.n), by: Math.max(1, chain.by) };
+};
+const strikesOriginal = (s, P, now = false, own = false) => {
   const u = usable(s, now), shadows = u.chain ? P.chain.filter((c) => c.key === 'shadow').length : 0, atk = P.field.filter((c) => c.key === 'knight' || c.key === 'maniac');
   const len = (c) => (c.key === 'maniac' || (c.key === 'knight' && P.field.some((x) => x.key === 'knight' && x.id !== c.id)) ? 2 : 1);
   const best = (xs) => xs.reduce((a, c) => Math.max(a, len(c)), 0);
@@ -89,7 +108,7 @@ function material(s, P, O) {
   let v = P.hand.length * HAND_CARD;                                       // only how many cards, never which
   if (P.hearts[0]?.spent) v -= HEART_SPENT;
   for (const c of P.field) {
-    if (c.key === 'portal') v += 4.5;
+    if (c.key === 'portal') v += simple(s) ? 2.5 : 4.5;                    // simple-tokyo: it only opens the way for Shadow Steps
     else if (c.key === 'resolve') v += 1.5 + 0.8 * P.field.filter((x) => x.key === 'knight' || x.key === 'maniac').length + 0.4 * P.field.filter((x) => ['guardian', 'angel', 'lantern'].includes(x.key)).length;       // free Recover: worth more the more creatures it keeps standing (since bots/19 its Recover readies every creature, 19 Nov 2026; bots/13 to 18: attackers only)
     else v += (c.spent ? SPENT_VALUE : READY_VALUE)[c.key] ?? 0;
     if (c.key === 'guardian' && c.guards) v += c.guards === P.hearts[0]?.id ? 1.4 : 0.7;
@@ -103,8 +122,8 @@ function material(s, P, O) {
  * second Guardian or an Angel never looked like a defence and the bot kept them in hand.
  */
 function chainOpens(s, att, def, now) {
-  if (!usable(s, now).chain) return false;
-  const chain = s.players[att].chain, heart = s.players[def].hearts[0];
+  if (simple(s) ? now && s.phase === 'bonus' : !usable(s, now).chain) return false;
+  const chain = simple(s) ? s.players[att].chain.filter(live(s, now)) : s.players[att].chain, heart = s.players[def].hearts[0];      // simple-tokyo: a spell wound this turn waits
   let shifts = chain.filter((c) => c.key === 'shift').length, fireballs = chain.filter((c) => c.key === 'fireball').length;
   const behinds = chain.filter((c) => c.key === 'behind').length;
   if (!shifts && !fireballs && !behinds) return false;
@@ -130,10 +149,10 @@ const isGuardian = (c) => c.key === 'guardian';
  * Heart it is a first blow, worth far less (the spent Heart itself is counted in `material`), unless the attacker has a second blow to follow it with.
  */
 function pressure(s, att, def, now = false, own = false) {
-  const { n, by } = strikes(s, s.players[att], now, own);
-  if (!n) return 0;
-  const heart = s.players[def].hearts[0], open = !isGuarded(s, heart) || hasPortal(s, att) || chainOpens(s, att, def, now);
+  const heart = s.players[def].hearts[0], bare = !isGuarded(s, heart), open = bare || chainOpens(s, att, def, now) || hasPortal(s, att);
   if (!open) return 0;
+  const { n, by } = strikes(s, s.players[att], now, own, simple(s) && !bare);       // simple-tokyo: a Heart opened by the Chain (or a Warp Portal) is reached only by that same Chain's Shadow Steps
+  if (!n) return 0;
   // It takes two creatures to defeat a Heart (since bots/5): the creature whose attack lands on a ready Heart is defeated, so it has no second attack, and
   // a ready Heart falls only to two attackers. One creature's double on it is a first blow that costs that creature (counted in `material`), not a win.
   // Each Angel (ready or spent, since bots/18) takes one attack and the attacker survives it (since bots/6 the Angels are counted, not just seen): `left` attacks reach the Heart,
@@ -153,14 +172,14 @@ const EXPOSED = 0.6;
 // Devices count too (since bots/19): they are always spent, so one hit defeats them, and since 19 Nov 2026 a Lantern Keeper guards them. A Warp Portal can be
 // hit only by spells; Behind You never touches a device. Before bots/19 an open device looked safe, so the bot never covered one with a Keeper or a Guardian.
 const DEVICE_VALUE = { portal: 4.5, resolve: 2.5 };
-const worthOf = (c) => SPENT_VALUE[c.key] ?? DEVICE_VALUE[c.key];
 function exposure(s, att, def) {
+  const sim = simple(s), worthOf = (c) => SPENT_VALUE[c.key] ?? (sim && c.key === 'portal' ? 2.5 : DEVICE_VALUE[c.key]);
   const A = s.players[att], atRisk = (c) => c.spent && worthOf(c) !== undefined;
   const spent = s.players[def].field.filter((c) => atRisk(c) && !isGuarded(s, c));
-  const guardedSpent = hasPortal(s, att) ? s.players[def].field.filter((c) => atRisk(c) && isGuarded(s, c) && c.key !== 'portal') : [];
+  const guardedSpent = !sim && hasPortal(s, att) ? s.players[def].field.filter((c) => atRisk(c) && isGuarded(s, c) && c.key !== 'portal') : [];      // simple-tokyo: attacks never pass Guard
   if (!spent.length && !guardedSpent.length) return 0;
   const sum = (xs) => xs.reduce((a, c) => a + worthOf(c), 0), byWorth = (xs) => [...xs].sort((a, b) => worthOf(b) - worthOf(a));
-  const fireballs = A.chain.filter((c) => c.key === 'fireball').length, attacks = strikes(s, A).n, hittable = (c) => c.key !== 'portal';      // creatures never attack a Warp Portal
+  const fireballs = A.chain.filter((c) => c.key === 'fireball').length, attacks = strikes(s, A).n, hittable = (c) => sim || c.key !== 'portal';      // creatures never attack a Warp Portal
   const behind = A.chain.some((c) => c.key === 'behind'), swept = behind ? spent.filter((c) => READY_VALUE[c.key] !== undefined) : [];
   const byAttack = byWorth([...spent, ...guardedSpent].filter((c) => hittable(c) && !swept.includes(c))).slice(0, attacks);
   const rest = byWorth(spent.filter((c) => !byAttack.includes(c) && !swept.includes(c))).slice(0, fireballs);
@@ -240,7 +259,7 @@ function danger(s, me, seed = null) {
   let total = 0;
   for (let k = 0; k < tries; k++) {
     const g = JSON.parse(JSON.stringify(s)), f = g.players[foe], size = f.hand.length;
-    f.hand = []; f.deck = [];
+    f.hand = []; f.deck = simple(s) ? f.deck.slice(0, 1) : [];           // simple-tokyo: an empty pile would leave their cards unguarded, so one card stays
     if (pool) {
       const r = lcg(seed + 7919 * k), cards = pool.slice();
       for (let i = cards.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [cards[i], cards[j]] = [cards[j], cards[i]]; }
@@ -259,11 +278,11 @@ const angels = (s, me) => s.players[me].field.filter((c) => c.key === 'angel').l
  * Chain and a second attack are played out as the bots would play them). A kill that needs a card from their hand (a drawn Rally, a Kiss-returned
  * Portal) is not counted. This is wider than `danger`, whose one-move-ahead reply ends its turn before a "release, then attack" kill.
  */
-const KILL_MOVES = new Set(['release', 'attack', 'recover']);
+const KILL_MOVES = new Set(['release', 'attack', 'recover', 'ready']);
 export function visibleKill(s, me, depth = 3) {
   if (s.phase === 'over' || s.turn === me) return false;
   const foe = 1 - me, g = JSON.parse(JSON.stringify(s));
-  g.players[foe].hand = []; g.players[foe].deck = [];
+  g.players[foe].hand = []; g.players[foe].deck = simple(s) ? g.players[foe].deck.slice(0, 1) : [];
   const search = (x, d) => legalMoves(x).some((m) => {
     if (!KILL_MOVES.has(m.type)) return false;
     const y = step(x, m, foe);
@@ -280,10 +299,10 @@ export const settle = (s, m, me) => step(s, m, me);
  * turn search looks at each position once. It covers everything a later move can depend on: both fields (in play order, which decides which Angel saves),
  * Hearts, hands, Chains, discard piles, the allowances and the Guardian move used, the phase and a second attack on offer.
  */
-const cardKey = (c) => c.id + (c.spent ? '*' : '') + (c.guards ? '>' + c.guards : '');
+const cardKey = (c) => c.id + (c.t ?? '') + (c.spent ? '*' : '') + (c.guards ? '>' + c.guards : '');      // `t` (simple-tokyo): the turn a card arrived or acted in
 export function posKey(s) {
   const side = (p) => [p.hearts.map(cardKey).join(','), p.field.map(cardKey).join(','), p.hand.map((c) => c.id).sort().join(','), p.chain.map((c) => c.id).join(','), p.discard.map((c) => c.id).sort().join(',')].join('|');
-  return [s.turn, s.turnNumber, s.phase, s.used.field ? 1 : 0, s.used.chain ? 1 : 0, s.used.guard ? 1 : 0, s.bonus ? `${s.bonus.cardId}${s.bonus.free ? 'f' : ''}${s.bonus.back ?? ''}` : '', ...s.players.map(side)].join('/');
+  return [s.turn, s.turnNumber, s.phase, JSON.stringify(s.used), s.bonus ? `${s.bonus.cardId}${s.bonus.free ? 'f' : ''}${s.bonus.back ?? ''}` : '', ...s.players.map(side)].join('/');
 }
 /** A small binary heap, highest `pri` first. */
 function heap() {

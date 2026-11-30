@@ -1,7 +1,7 @@
 /** The supplied card art: one blank face per card key (the engine's `CARDS` keys; frame and picture, no words), with the engine's name, type and text drawn on it (face.js), and one card back. */
 import * as THREE from 'three';
-import { CARDS } from '../../src/index.js?v=42b2104';
-import { drawFace, FONT } from './face.js?v=42b2104';
+import { CARDS, MODES, DEFAULT_MODE, cardsFor } from '../../src/index.js?v=f047784';
+import { drawFace, FONT } from './face.js?v=f047784';
 
 const BASE = new URL('../assets/cards/', import.meta.url);
 /** Engine card key -> blank image file (without .png). The Berserker is the `maniac` card. */
@@ -16,11 +16,15 @@ export async function loadArt(renderer) {
   if (missing.length) throw new Error(`no art mapped for: ${missing.join(', ')}`);
   const loader = new THREE.TextureLoader();
   const prep = (t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; return t; };
-  const faces = {};
+  const faces = {}, sets = Object.fromEntries(Object.keys(MODES).map((m) => [m, {}]));
   await Promise.all(FONT.weights.map((w) => document.fonts.load(`${w} 40px "${FONT.family}"`)));          // the lettering is drawn into the faces, so the font must be ready first
-  await Promise.all([...Object.entries(FACE_FILE).map(async ([key, file]) => { const blank = await load(loader, file); faces[key] = prep(new THREE.CanvasTexture(drawFace(blank.image, key))); blank.dispose(); }), load(loader, BACK_FILE).then((t) => { faces.__back = prep(t); })]);
+  await Promise.all([...Object.entries(FACE_FILE).map(async ([key, file]) => { const blank = await load(loader, file); faces[key] = prep(new THREE.CanvasTexture(drawFace(blank.image, key)));
+    // A game mode prints some cards differently (engine `cardsFor`): those get a face of their own; the rest share the original's.
+    for (const m of Object.keys(MODES)) { const card = cardsFor(m)[key], same = m === DEFAULT_MODE || ['name', 'kind', 'text'].every((k) => card[k] === CARDS[key][k]) && !!card.instant === !!CARDS[key].instant; sets[m][key] = same ? faces[key] : prep(new THREE.CanvasTexture(drawFace(blank.image, key, card))); }
+    blank.dispose(); }), load(loader, BACK_FILE).then((t) => { faces.__back = prep(t); })]);
   const { __back: back, ...rest } = faces;
-  return { faces: rest, back, edge: Object.fromEntries(Object.entries(rest).map(([k, t]) => [k, borderColor(t)])), backEdge: borderColor(back) };
+  const art = { faces: rest, back, sets, mode: DEFAULT_MODE, /** Show the faces of a game mode from now on (cards already on the table keep theirs until they are made again). */ use(mode) { this.mode = MODES[mode] ? mode : DEFAULT_MODE; this.faces = this.sets[this.mode]; }, edge: Object.fromEntries(Object.entries(rest).map(([k, t]) => [k, borderColor(t)])), backEdge: borderColor(back) };
+  return art;
 }
 
 /** The colour of a card's outer border line, sampled from the art, for the card's edge. */

@@ -6,8 +6,8 @@
  *   build(scenario)  the position, as a game state (seat 0 is the viewer; some scenarios are the opponent's turn)
  *   SCENARIOS        [{ id, group, name, setup, after, turn, steps }]
  */
-import { newGame, legalMoves, apply } from '../../src/index.js?v=42b2104';
-import { prepare } from './match.js?v=42b2104';
+import { newGame, legalMoves, apply } from '../../src/index.js?v=f047784';
+import { prepare } from './match.js?v=f047784';
 
 export const SEED = 5;
 

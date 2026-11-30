@@ -6,7 +6,7 @@
  *   drop    a place a source can be dropped: a card, a Chain slot, a discard pile, or the player's own field
  *   step    what happens after a drop: commit the one move left, or ask for a second choice
  */
-import { locate, CARDS } from '../../src/index.js?v=42b2104';
+import { locate, CARDS } from '../../src/index.js?v=f047784';
 
 export const dropKey = {
   card: (id) => `card:${id}`,
@@ -16,7 +16,7 @@ export const dropKey = {
 };
 const SPELL_MOVES = ['fireball', 'shift', 'kiss', 'rally', 'behind', 'shadow'];
 
-/** The card a move is made with, or null for a move with no card (End turn, Release, Recover, Skip). */
+/** The card a move is made with, or null for a move with no card (End turn, Draw, Release, Recover, Skip). */
 export function sourceOf(view, move, seat) {
   if (move.cardId) return move.cardId;
   if (move.type === 'shadow') return move.attackerId;                                       // a Shadow Step is a plain attack: the attacker is dragged onto its target
@@ -26,10 +26,11 @@ export function sourceOf(view, move, seat) {
 
 /** Sort the moves into sources (card id -> its moves) and the buttons that apply. */
 export function analyze(view, moves, seat) {
-  const sources = new Map(), buttons = { end: null, release: null, recover: null, skip: null };
+  const sources = new Map(), buttons = { end: null, draw: null, release: null, recover: null, skip: null };
   for (const m of moves) {
     if (m.type === 'end') buttons.end = m;
     else if (m.type === 'release') buttons.release = m;
+    else if (m.type === 'draw') buttons.draw = m;                      // simple-tokyo: drawing is a choice
     else if (m.type === 'recover') buttons.recover = m;
     else if (m.type === 'skip' || m.type === 'decline') buttons.skip = m;
     else if (m.type === 'behind') continue;                              // never picked up or dropped: it has no choice in it, the front end plays it when it is the head of the Chain
@@ -44,6 +45,7 @@ export function dropOf(view, move, seat, { open = false } = {}) {
     case 'deploy': return move.dest === 'guard' ? { type: 'card', id: move.targetId } : { type: 'field' };
     case 'reguard': return move.dest === 'none' ? { type: 'field' } : { type: 'card', id: move.targetId };
     case 'wind': return { type: 'slot', owner: seat, index: move.pos };
+    case 'ready': return { type: 'field' };                             // simple-tokyo: a spent creature readies itself where it stands
     case 'behind': return { type: 'field' };                            // never dragged: the front end plays it by itself when it is the head of the Chain
     default: {                                                         // attack, and every spell: onto its target
       const at = locate(view, move.targetId);
@@ -83,6 +85,7 @@ function phrase(view, m) {
     case 'deploy': return m.dest === 'guard' ? ['one of your cards', 'to guard it'] : ['your side of the table', 'to deploy it'];
     case 'reguard': return ['another of your cards', 'to guard it instead'];
     case 'attack': return ['an enemy card', 'to attack it'];
+    case 'ready': return ['your side of the table', 'to ready it'];
     case 'wind': return ['a Chain slot', 'to wind it'];
     case 'fireball': return ['a card', 'to hit it'];
     case 'shift': return [zone() === 'chain' ? 'a spell in their Chain' : 'an enemy Guardian', 'to send it back to their hand'];

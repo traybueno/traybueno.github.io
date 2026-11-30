@@ -67,3 +67,58 @@ export const REFERENCE = {
     goal: { topic: 'heart', text: 'Defeat the enemy Heart.' },
   },
 };
+
+/**
+ * The game modes. `original` is the game as rules.js plays it and is the default; `simple-tokyo` is the shorter rulebook of rules-simple.js (27 Nov 2026).
+ * A mode is chosen when the game is made (`newGame(seed, { mode })`) and kept in `state.settings.mode`; the deck is the same in both.
+ */
+export const DEFAULT_MODE = 'original';
+export const MODES = {
+  original: { name: 'Original', blurb: 'Two actions a turn: one for the table, one for the Chain.' },
+  'simple-tokyo': { name: 'simple-tokyo', blurb: 'One thing a turn: draw, play a card, or use one.' },
+};
+/** The deck a mode shuffles: simple-tokyo has no Rally (29 Nov 2026: readying is a turn's one thing, so a Rally did nothing a creature can't do itself). */
+export const deckFor = (mode = DEFAULT_MODE) => (mode === 'simple-tokyo' ? Object.fromEntries(Object.entries(DECK).filter(([k]) => k !== 'rally')) : DECK);
+/** What simple-tokyo prints differently: the eight texts that change, and no instant creatures. A card not listed is the same in both modes. */
+const SIMPLE_CARDS = {
+  knight: { text: 'Attacks.' },
+  maniac: { instant: false, text: 'Attacks twice. Attacking never defeats it.' },
+  guardian: { text: 'Guards the card it is on. It may move to another of your cards.' },
+  lantern: { instant: false, text: 'Your spent cards are guarded.' },
+  portal: { text: 'Your Shadow Steps can hit guarded cards.' },
+  resolve: { text: 'At the end of your turn, ready all your creatures.' },
+  shadow: { text: 'A Knight or Maniac of yours attacks. If it is spent, it stays spent.' },
+  kiss: { text: 'Take any card but a Witch’s Kiss from a discard pile or the enemy’s Chain, and play it.' },
+};
+const SIMPLE_ALL = Object.fromEntries(Object.entries(CARDS).map(([key, c]) => [key, { ...c, ...SIMPLE_CARDS[key] }]));
+/** Every card as a mode prints it (`{ key: { name, kind, text, ... } }`): `CARDS` itself for the original game. A front end draws card faces from this. */
+export const cardsFor = (mode = DEFAULT_MODE) => (mode === 'simple-tokyo' ? SIMPLE_ALL : CARDS);
+
+/** The reference card of simple-tokyo, in the same shape as `REFERENCE`. */
+const REFERENCE_SIMPLE = {
+  turn: {
+    title: 'Your Turn',
+    steps: [
+      { topic: 'actions', text: 'Do one thing. Then your turn ends.', actions: [
+        { topic: 'field', name: 'Play', options: ['A creature or device onto your side', 'A spell into your Chain', 'An instant'] },
+        { topic: 'chain', name: 'Use', options: ['Attack with a Knight or Maniac', 'Move a Guardian', 'Release your Chain'] },
+      ] },
+      { topic: 'draw', name: 'Or draw', text: 'Draw a card instead.' },
+    ],
+    instants: { topic: 'chain', name: 'Release', text: 'Top to bottom; skip any.' },      // (printed down the side of the card: it has to stay short)
+    note: 'Nothing draws for you. A Maniac’s two attacks, and a whole Chain, are one thing.',
+  },
+  cards: {
+    title: 'The Cards',
+    states: { topic: 'states', steps: ['Ready', 'Spent', 'Defeated'], by: 'hit', caption: 'Upright is ready; sideways is spent. Attacking costs the attacker the same step.' },
+    rows: [
+      { topic: 'attack', text: 'A spent attacker may attack once more, and is defeated by it.' },
+      { topic: 'spent', text: 'Nothing readies by itself. A spent card stays spent; devices enter spent.' },
+      { topic: 'guard', text: 'A guarded card can’t be hit by attacks or spells. A card that guards is never guarded. If a Guardian’s card leaves play, it returns to your hand.' },
+      { topic: 'pile', text: 'With your pile empty, none of your cards are guarded.' },
+    ],
+    goal: { topic: 'heart', text: 'Defeat the enemy Heart.' },
+  },
+};
+/** The reference card of a mode: `REFERENCE` for the original game. */
+export const referenceFor = (mode = DEFAULT_MODE) => (mode === 'simple-tokyo' ? REFERENCE_SIMPLE : REFERENCE);

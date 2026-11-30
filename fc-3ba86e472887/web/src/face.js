@@ -3,7 +3,7 @@
  * edited in `src/cards.js` and nothing else. The lettering matches the original printed cards: a slab serif drawn in the card's frame colour, centred in the
  * title bar, the type bar and the text box, with the same stepped pixel edge as the art.
  */
-import { CARDS } from '../../src/index.js?v=42b2104';
+import { CARDS } from '../../src/index.js?v=f047784';
 
 export const FONT = { family: 'Roboto Slab', weights: [500, 700] };
 const WEIGHT = { title: 700, type: 500, body: 500 }, SPACING = { title: 1, type: 3, body: 2 };
@@ -48,9 +48,9 @@ function bars(img) {
   return { body, type };
 }
 
-/** Compose the face of card `key` from its blank image. */
-export function drawFace(blank, key) {
-  const card = CARDS[key], out = document.createElement('canvas'); out.width = W; out.height = H;
+/** Compose the face of card `key` from its blank image. `card` is what to print (name, kind, text): the engine's `cardsFor(mode)[key]`, the original game's by default. */
+export function drawFace(blank, key, card = CARDS[key]) {
+  const out = document.createElement('canvas'); out.width = W; out.height = H;
   const g = out.getContext('2d'); g.drawImage(blank, 0, 0, W, H);
   // The words go on a smaller layer first, stepped, then onto the card.
   const q = PIXEL, layer = document.createElement('canvas'); layer.width = W / q; layer.height = H / q;

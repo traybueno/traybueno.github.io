@@ -5,9 +5,9 @@
  * the result shown when the game is over. Plain DOM over the canvas.
  */
 
-import { createRefCard } from './refcard.js?v=42b2104';
-import { screenFrame, chainBackdrop, cardFan, ornament } from './title.js?v=42b2104';
-import { enterGame, leaveGame } from './phone.js?v=42b2104';
+import { createRefCard } from './refcard.js?v=f047784';
+import { screenFrame, chainBackdrop, cardFan, ornament } from './title.js?v=f047784';
+import { enterGame, leaveGame } from './phone.js?v=f047784';
 
 /** `faceOf(key)` is the finished face of a card (the canvas the table's card is textured from), so the preview shows the same words. */
 export function createUI({ faceOf, onButton, onCoverDone, onMenu }) {
@@ -29,11 +29,11 @@ export function createUI({ faceOf, onButton, onCoverDone, onMenu }) {
   /** A small button that says "Copied ✓" for a moment after it copies `text()`. */
   const copyButton = (label, text) => { const b = button('sm', label); b.addEventListener('click', async () => { const ok = await copy(text()); b.querySelector('.t').textContent = ok ? 'Copied ✓' : 'Copy failed'; setTimeout(() => { b.querySelector('.t').textContent = label; }, 1400); }); return b; };
   const lessonBox = el('div', 'lesson'), bar = el('div', 'bar'), hist = el('div', 'hist'), tab = el('button', 'tabbtn', 'History'), hint = el('div', 'hint'), cover = el('div', 'cover'), over = el('div', 'over'), start = el('div', 'start'), preview = el('div', 'preview');
-  const urls = {}, previewImg = el('img'); previewImg.alt = ''; previewImg.draggable = false; preview.append(el('div', 'pimg')); preview.firstChild.append(previewImg);
+  const previewImg = el('img'); previewImg.alt = ''; previewImg.draggable = false; preview.append(el('div', 'pimg')); preview.firstChild.append(previewImg);
   const buttons = {};
   // On a phone the big copy stays up after a tap, so a tap on it puts it away (on a desktop it never takes the pointer).
   preview.addEventListener('pointerdown', (e) => { e.stopPropagation(); shown = null; preview.classList.remove('on', 'right'); });
-  for (const [name, label] of [['skip', 'Skip'], ['recover', 'Recover'], ['release', 'Release'], ['end', 'End Turn']]) {
+  for (const [name, label] of [['skip', 'Skip'], ['draw', 'Draw'], ['recover', 'Recover'], ['release', 'Release'], ['end', 'End Turn']]) {      // Draw: simple-tokyo, where drawing is a turn's one thing
     const b = button(name, label); b.hidden = true; b.addEventListener('click', () => onButton(name)); bar.append(b); buttons[name] = b;
   }
   // The one control in the corner during play: it opens the pause menu (Esc does too).
@@ -51,6 +51,7 @@ export function createUI({ faceOf, onButton, onCoverDone, onMenu }) {
   layer.addEventListener('pointerdown', (e) => { if (e.target === layer) panels.back(); });
   document.body.append(preview, lessonBox, bar, hint, menuBtn, tab, cover, over, start, hist, layer, veil);
   const refcard = createRefCard();                                                   // the reference card, small at the left edge
+  let urls = {};
   const faceUrl = (key) => (urls[key] ??= faceOf(key).toDataURL());
   let shown = null, onClose = null;
   /** A ◂ value ▸ selector: `options` is [[value, label, sub?]]; `get()`/`set(v)` read and change it. Returns { el, step(dir) }. */
@@ -112,8 +113,8 @@ export function createUI({ faceOf, onButton, onCoverDone, onMenu }) {
      * `profiles` is { id: { name, blurb } }; `pick` the opponent shown first; `onPick(id)` remembers a change; `onStart(id)` deals;
      * `settings` as for the settings panel; `dev` is [[label, onClick, sub]].
      */
-    title({ profiles, pick, onPick, onStart, onLeave, settings, dev, onLearn }) {
-      let chosen = pick;
+    title({ profiles, pick, onPick, onStart, onLeave, settings, dev, onLearn, modes, mode, onMode }) {
+      let chosen = pick, chosenMode = mode;
       const name = el('h1', 'tname'), word = el('span', 'tword');
       word.append(el('span', '', 'Field'), ornament('orn plus'), el('span', '', 'Chain')); name.append(word);
       const opts = Object.entries(profiles).map(([id, p]) => [id, p.name, p.blurb]);
@@ -138,8 +139,15 @@ export function createUI({ faceOf, onButton, onCoverDone, onMenu }) {
       links.append(sl, el('span', 'dot', '◆'), dl);
       const body = el('div', 'tbody'), pickRow = el('div', 'tpick');
       pickRow.append(el('div', 'k', 'Opponent'), sel.el);
+      // The game mode, right after the opponent: the rules the game is played by (engine `MODES`). Changing it reprints the cards in the fan.
+      let fan = cardFan(faceUrl);
+      const modeRow = el('div', 'tpick tmode');
+      if (modes) {
+        const msel = selector('opp mode', Object.entries(modes).map(([id, m]) => [id, m.name, m.blurb]), () => chosenMode, (v) => { chosenMode = v; onMode?.(v); const next = cardFan(faceUrl); fan.replaceWith(next); fan = next; });
+        modeRow.append(el('div', 'k', 'Game mode'), msel.el);
+      }
       const mains = el('div', 'tmain'); mains.append(go, learn);
-      body.append(name, cardFan(faceUrl), pickRow, mains, links);
+      body.append(name, fan, pickRow, modeRow, mains, links);
       start.className = 'start title-screen';
       start.replaceChildren(chainBackdrop(), screenFrame(), body); start.hidden = false; menuBtn.hidden = true; leaveGame();
       document.removeEventListener('keydown', titleKeys);
@@ -151,6 +159,8 @@ export function createUI({ faceOf, onButton, onCoverDone, onMenu }) {
       document.addEventListener('keydown', titleKeys);
     },
     /** Hide the title screen (Learn to play was picked from it). */
+    /** The game mode on show changed: card previews and the reference card are printed again (`reference` is the engine's `referenceFor(mode)`). */
+    setMode(reference) { urls = {}; shown = null; preview.classList.remove('on', 'right'); refcard.setReference(reference); },
     hideTitle() { start.hidden = true; document.removeEventListener('keydown', titleKeys); },
     /** Learn to play: the chapter (`label`) and where it is in the story (`at`), at the top left of the table (null hides it). */
     lesson(info) {

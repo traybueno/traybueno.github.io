@@ -3,10 +3,10 @@
  * accepted. A drop on a legal target makes that move (asking a second question in place if the move is not yet complete); a drop anywhere else lets
  * the card go back where it came from.
  */
-import { CARDS, isGuarded, locate } from '../../src/index.js?v=42b2104';
-import { analyze, dropsOf, nextStep, dropKey, promptFor, gatherOf } from './actions.js?v=42b2104';
-import { fieldZone, pileZone, slotRect, handSpot } from './layout.js?v=42b2104';
-import { phone } from './phone.js?v=42b2104';
+import { CARDS, isGuarded, locate } from '../../src/index.js?v=f047784';
+import { analyze, dropsOf, nextStep, dropKey, promptFor, gatherOf } from './actions.js?v=f047784';
+import { fieldZone, pileZone, slotRect, handSpot } from './layout.js?v=f047784';
+import { phone } from './phone.js?v=f047784';
 
 const MOVE_PX = 7;
 const PEEK_MS = 260;                                   // on a phone, a finger held this long on a face-up card shows it big (a phone has no hover)
@@ -243,7 +243,7 @@ export class Input {
         this.hintText = `${name}: click it to wind it as it is, or click one of the wound spells to swap their places.`;
       } else {
         for (const o of st.options) card(o.id, 'idle');
-        this.hintText = `${name}: ${st.kind === 'card' ? (st.options[0].moves[0].type === 'shadow' ? 'drag it onto what it attacks.' : 'click the card to take.') : 'click the card it will guard.'}`;
+        this.hintText = `${name}: ${st.kind === 'card' ? (st.options[0].moves[0].type === 'shadow' ? 'drag it onto what it attacks.' : 'click the card to take.') : locate(view, st.options[0].moves[0].targetId)?.card.key === 'rally' ? 'click the creature to ready.' : 'click the card it will guard.'}`;
       }
     } else if (this.sel && this.drops) {
       for (const [key, { drop }] of this.drops) {

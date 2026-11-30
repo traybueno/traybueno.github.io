@@ -5,7 +5,7 @@
  * other is the life of a card (Ready, Spent, Defeated) and one rule per row, each with a small pixel icon in the colour of the card it is about.
  * The words come from src/cards.js; nothing here is a rule.
  */
-import { REFERENCE } from '../../src/index.js?v=42b2104';
+import { REFERENCE } from '../../src/index.js?v=f047784';
 
 /** Pixel icons, drawn square by square so they step like the art. */
 const ICONS = {
@@ -126,9 +126,14 @@ export function createRefCard(parent = document.body) {
   const root = el('div', 'refcard'), card = el('div', 'rf-card'), flip = el('div', 'rf-flip');
   root.tabIndex = 0; root.setAttribute('role', 'region'); root.setAttribute('aria-label', 'Reference card');
   const turn = () => { root.classList.add('open'); flip.classList.toggle('over'); };
-  const front = side(REFERENCE.turn.title, turnSide(REFERENCE.turn), turn), back = side(REFERENCE.cards.title, cardsSide(REFERENCE.cards), turn);
-  front.classList.add('rf-front'); back.classList.add('rf-back');
-  flip.append(front, back); card.append(flip); root.append(card, el('span', 'rf-tag', 'Rules'));
+  let front, back, fitted = false;
+  /** Print the card from a reference (the engine's `referenceFor(mode)`): both sides are made again. */
+  root.setReference = (ref) => {
+    front = side(ref.turn.title, turnSide(ref.turn), turn); back = side(ref.cards.title, cardsSide(ref.cards), turn);
+    front.classList.add('rf-front'); back.classList.add('rf-back');
+    flip.replaceChildren(front, back); fitted = false;
+  };
+  root.setReference(REFERENCE); card.append(flip); root.append(card, el('span', 'rf-tag', 'Rules'));
   root.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') root.classList.add('open'); });
   root.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') root.classList.remove('open'); });
   root.addEventListener('click', () => root.classList.add('open'));              // a tap opens it on a touch screen
@@ -136,7 +141,6 @@ export function createRefCard(parent = document.body) {
   root.addEventListener('focus', () => { if (root.matches(':focus-visible')) root.classList.add('open'); });       // the keyboard opens it too
   root.addEventListener('blur', (e) => { if (!root.contains(e.relatedTarget)) root.classList.remove('open'); });
   // A side whose words run long shrinks all its lettering together until it fits its box. Sizes are shares of the card, so one fit holds at every size.
-  let fitted = false;
   const fit = () => {
     if (fitted || !root.classList.contains('open')) return;
     fitted = true;

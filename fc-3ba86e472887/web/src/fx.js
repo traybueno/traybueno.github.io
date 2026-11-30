@@ -8,9 +8,9 @@
  * ({ x, y, z, yaw, spin, scale, face, dim }); a card that is `held` at a pose goes there, and is handed back to its place when the hold is released.
  */
 import * as THREE from 'three';
-import { CARDS } from '../../src/index.js?v=42b2104';
-import { SPRING } from './card.js?v=42b2104';
-import { handSpot, deckSpot } from './layout.js?v=42b2104';
+import { CARDS } from '../../src/index.js?v=f047784';
+import { SPRING } from './card.js?v=f047784';
+import { handSpot, deckSpot } from './layout.js?v=f047784';
 
 const mix = (a, b, u) => { const o = { ...b }; for (const k of ['x', 'y', 'z', 'spin', 'scale', 'face']) o[k] = (a[k] ?? 0) + ((b[k] ?? 0) - (a[k] ?? 0)) * u; return o; };
 const moved = (a, b) => ['x', 'y', 'z', 'spin', 'face'].some((k) => Math.abs((a[k] ?? 0) - (b[k] ?? 0)) > 0.05) || !!a.dim !== !!b.dim;
@@ -459,6 +459,7 @@ export class Fx {
         }
         case 'bonus': this.ring({ card: e.id }, (blow ?? 0.1) + 0.14, { grow: 0.2, dur: 0.4 }); break;
         case 'reguard': if (e.to) { this.glow(e.to, 0.32); this.ring({ card: e.to }, 0.32, { grow: 0.14 }); } break;
+        case 'ready': this.glow(e.id, 0.05); this.ring({ card: e.id }, 0.05, { grow: 0.1 }); break;      // simple-tokyo: a spent creature readies itself
         case 'recover': {
           if (e.free) this.at(0.05, () => sc.say?.(`Heaven’s Resolve stands ${e.p === viewer ? 'your' : 'their'} creatures back up.`));
           const stood = [...prev.values()].filter((c) => c.owner === e.p && c.dim && next.get(c.id) && !next.get(c.id).dim);

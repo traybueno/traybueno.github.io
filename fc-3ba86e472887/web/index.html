@@ -226,6 +226,9 @@
   .sel .nm { font: 700 22px 'Roboto Slab', Georgia, serif; letter-spacing: .22em; text-transform: uppercase; color: #fff; }
   .sel .sub { margin-top: 5px; font-size: 13px; line-height: 1.35; letter-spacing: .03em; opacity: .62; }
   .sel.opp .val { width: min(330px, 62vw); min-height: 3.7em; }
+  .tmode:empty { display: none; }
+  .sel.opp.mode .val { min-height: 3.1em; }
+  .sel.opp.mode .nm { font-size: 0.86em; }
   .sel.small .arr { font-size: 18px; padding: 6px 8px; }
   .sel.small { gap: 2px; }
   .sel.small .val { width: 86px; }
@@ -339,6 +342,7 @@
   html.phone:not(.portrait) .sel .nm { font-size: 17px; }
   html.phone:not(.portrait) .sel .sub { margin-top: 2px; font-size: 12px; }
   html.phone:not(.portrait) .sel.opp .val { min-height: 0; }
+  html.phone:not(.portrait) .sel.opp.mode .sub { display: none; }
   html.phone:not(.portrait) .tmain { flex-direction: row; gap: 12px; }
   html.phone:not(.portrait) .btn.go { min-width: 0; font-size: 13px; padding: 11px 20px; }
   html.phone:not(.portrait) .tframe .orn.top { top: -2px; }
@@ -359,6 +363,6 @@
     setTimeout(done, 6000);
   })();
 </script>
-<script type="module" src="./src/main.js?v=42b2104"></script>
+<script type="module" src="./src/main.js?v=f047784"></script>
 </body>
 </html>

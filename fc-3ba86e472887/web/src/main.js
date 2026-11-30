@@ -7,18 +7,18 @@
  * while you watch from seat 0 (`?seat=1` flips the view); `?learn` opens Learn to play (tutorial.js); `?vs=anim` is the animation board (made-up positions and a menu of effects to replay, see animboard.js); the Bot vs Bot game's compact log is `fcLog()` in the console. Dev aids: ?bot=squire|knight|warlock skips the start screen, ?seed=N picks the deal, ?plies=K plays K random
  * legal moves first (a mid-game position to try things on), ?seat=0|1 fixes who is looking, key N deals a new game.
  */
-import { newGame, legalMoves, apply, viewFor, CARDS } from '../../src/index.js?v=42b2104';
-import { loadArt } from './assets.js?v=42b2104';
-import { Scene } from './scene.js?v=42b2104';
-import { Input } from './input.js?v=42b2104';
-import { createSound } from './sound.js?v=42b2104';
-import { createMusic } from './music.js?v=42b2104';
-import { createUI } from './ui.js?v=42b2104';
-import { makeBot, PROFILES } from './bot.js?v=42b2104';
-import { MatchLog } from './match.js?v=42b2104';
-import { SCENARIOS, build, stepMove } from './animboard.js?v=42b2104';
-import { STORY, Tutor, buildLesson } from './tutorial.js?v=42b2104';
-import { createGuide } from './guide.js?v=42b2104';
+import { newGame as dealGame, legalMoves, apply, viewFor, CARDS, MODES, DEFAULT_MODE, modeOf, referenceFor } from '../../src/index.js?v=f047784';
+import { loadArt } from './assets.js?v=f047784';
+import { Scene } from './scene.js?v=f047784';
+import { Input } from './input.js?v=f047784';
+import { createSound } from './sound.js?v=f047784';
+import { createMusic } from './music.js?v=f047784';
+import { createUI } from './ui.js?v=f047784';
+import { makeBot, PROFILES } from './bot.js?v=f047784';
+import { MatchLog } from './match.js?v=f047784';
+import { SCENARIOS, build, stepMove } from './animboard.js?v=f047784';
+import { STORY, Tutor, buildLesson } from './tutorial.js?v=f047784';
+import { createGuide } from './guide.js?v=f047784';
 
 const params = new URLSearchParams(location.search);
 const hotseat = params.get('vs') === 'hotseat', watch = params.get('vs') === 'bots', anim = params.get('vs') === 'anim';
@@ -28,6 +28,11 @@ let seed = params.has('seed') ? Number(params.get('seed')) : (Date.now() >>> 0) 
 const plies = Number(params.get('plies') ?? 0), fixedSeat = params.has('seat') ? Number(params.get('seat')) : null;
 const remembered = (() => { try { return localStorage.getItem('fc-bot'); } catch { return null; } })();
 let profileId = PROFILES[params.get('bot')] ? params.get('bot') : PROFILES[remembered] ? remembered : 'knight';
+// The game mode (engine `MODES`): the original game unless another was picked on the title screen (remembered) or named in the address (`?mode=simple-tokyo`).
+const rememberedMode = (() => { try { return localStorage.getItem('fc-mode'); } catch { return null; } })();
+let mode = MODES[params.get('mode')] ? params.get('mode') : MODES[rememberedMode] ? rememberedMode : DEFAULT_MODE;
+/** A new game in the chosen mode. */
+const newGame = (s) => dealGame(s, { mode });
 
 /** A position to try things on: the engine's own legal moves, picked by a small seeded generator, until `n` moves are made and a normal turn is on. */
 function dealt(seed, n) {
@@ -69,6 +74,9 @@ try {
     { label: 'Effects', options: onOff, get: () => scene.sound.on, set: (v) => { scene.sound.on = v; } },
     { label: 'Music', options: onOff, get: () => music.on, set: (v) => { music.on = v; } },
   ];
+  /** The table shows the mode of the game on it: its card faces and its reference card. Learn to play is always the original game. */
+  let shownMode = DEFAULT_MODE;
+  const showMode = (m) => { if (m === shownMode) return; shownMode = m; art.use(m); ui.setMode(referenceFor(m)); scene.clear(); };
   const input = new Input(scene, {
     onMove: (m) => play(m),
     onGather: (ids, held = null) => { if (JSON.stringify([ids, held]) !== JSON.stringify([gather, gatherHeld])) { gather = ids; gatherHeld = ids ? held : null; scene.show(viewFor(game, viewer), viewer, { gather, held: gatherHeld }); } },
@@ -94,6 +102,7 @@ try {
   }
   /** Show the game as it is now. `animate` plays the motion of the move that led here (its events); otherwise cards are simply put in place. */
   function sync({ snap = false, animate = false } = {}) {
+    showMode(modeOf(game));
     const view = viewFor(game, viewer), all = anim || game.phase === 'over' || botsTurn() ? [] : legalMoves(game), moves = tutor ? tutor.allowed(game, all) : all;      // the story offers only the moves it teaches
     if (tutor) ui.lesson(tutor.banner(game));
     ui.cont(tutor?.telling(game) && !paused ? () => { tutor.next(game); sync(); } : null);      // Learn to play: a line to read waits for Continue (the opponent waits too)
@@ -136,7 +145,7 @@ try {
     viewer = fixedSeat ?? (hotseat ? game.turn : HUMAN);
     bots = watch ? botIds.map((id, seat) => makeBot(PROFILES[id], seat, seed * 2 + seat)) : [null, makeBot(PROFILES[profileId], BOT, seed)];
     if (watch) ui.historyButton(showHistory);
-    log = watch ? new MatchLog(`seed=${seed} p0=${botIds[0]} p1=${botIds[1]}`) : null;
+    log = watch ? new MatchLog(`seed=${seed} p0=${botIds[0]} p1=${botIds[1]}${mode === DEFAULT_MODE ? '' : ` mode=${mode}`}`) : null;
     ui.clearWin(); ui.closePanels(); ui.menuButton(true); paused = false; input.enabled = true;
     if (plies || tried) sync({ snap: true }); else { scene.clear(); sync({ animate: true }); }       // a new game is dealt: the opening hands are drawn
     if (hotseat && fixedSeat === null) { input.enabled = false; ui.cover(viewer); }
@@ -162,6 +171,8 @@ try {
     ui.title({
       profiles: PROFILES, pick: profileId, settings: SETTINGS,
       onPick: (id) => { profileId = id; try { localStorage.setItem('fc-bot', id); } catch { /* storage may be unavailable */ } },
+      modes: MODES, mode,
+      onMode: (id) => { mode = id; try { localStorage.setItem('fc-mode', id); } catch { /* storage may be unavailable */ } game = newGame(seed); sync({ snap: true }); },      // the table behind the title is dealt again in that mode
       onLeave: () => music.hush(0.9),                                        // Start game pressed: the menu track falls away into the dark beat
       onStart: (id) => { profileId = id; start(); },
       onLearn: () => startStory(),
@@ -211,7 +222,7 @@ try {
   /** Bot vs Bot: pick a level for each seat, then watch. */
   function chooseWatch() {
     ui.clearWin(); ui.closePanels(); seed += 1; music.menu(); ui.historyButton(showHistory);
-    ui.chooseBots(PROFILES, botIds, (ids) => { location.search = `?vs=bots&bot0=${ids[0]}&bot1=${ids[1]}&seed=${seed}`; });
+    ui.chooseBots(PROFILES, botIds, (ids) => { location.search = `?vs=bots&bot0=${ids[0]}&bot1=${ids[1]}&seed=${seed}${mode === DEFAULT_MODE ? '' : `&mode=${mode}`}`; });
   }
   /** The animation board: a made-up position (animboard.js), and a script of real moves that plays on it; then the board is set out again. */
   let animTimer = null, animRun = 0, animMenu = null;
