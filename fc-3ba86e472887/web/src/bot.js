@@ -8,10 +8,11 @@
  * looks a few moves further along its own turn (a deploy, an instant and an attack are one turn) before picking. The profiles differ in how far they
  * look, how much noise there is in their judgement, how much a threat counts, how often they settle for a lesser move, and whether they weigh the answer.
  */
-import { legalMoves, apply, isGuarded, hasPortal, hasResolve, locate, canStrike, guardiansOf } from '../../src/index.js?v=f047784';
+import { legalMoves, apply, isGuarded, hasPortal, hasResolve, locate, canStrike, guardiansOf } from '../../src/index.js?v=dbb0a43';
 
 /** Bumped whenever a profile or `evaluate` changes, so saved game logs say which bots played them. bots/19 (19 Nov 2026, bot update for the day's rules): a Shadow Step counts with any Knight or Maniac, spent too, once per copy wound; a spent Heart under a Lantern Keeper is not opened by taking its Guardians off; Behind You counts against Guardians; open devices count as exposed (one hit defeats them); Heaven's Resolve is worth more with defenders on the board. bots/18 (19 Nov 2026, spent audit): a spent Angel still saves and a spent Keeper still lights, so both keep most of their value; a spent Maniac counts as an attacker. bots/17 (19 Nov 2026): one free Guardian move a turn; it is judged where it leaves the Guardian when the turn ends (see `chooseMove`). bots/16 had a loop guard for unlimited moves, no longer needed. */
-export const BOT_VERSION = 'bots/19';
+export const BOT_VERSION = 'bots/28';      // bots/28 (5 Dec 2026, Warlock mode): Chain slots are places, so Finders Keepers is valued by its slot (III), not its place in the list. bots/27 (4 Dec 2026, Warlock mode): the Warp Portal opens once (one Shadow Step through it counts, not every one) and attacks can hit it, so an enemy Portal counts as exposed.
+// bots/26 (4 Dec 2026, Warlock mode, Doers and Protectors): a Heaven's Resolve no longer makes Recover free there, so next turn's strikes count only attackers that can strike, and the Resolve is valued as healing the protectors (studies/2026-12-04-elegance/SCRATCH-CHECK.md). bots/25 (4 Dec 2026, Warlock mode round 4): Encore is worth every spell before it; Fireballs that can be cast at an open spent Heart count as a winning threat (`burn`). bots/24 (4 Dec 2026): the Warlock tier plays its candidate turns out (rollMove). bots/23 (4 Dec 2026, Warlock mode round 2): the Maniac is deployed with the Field action there (no bot change; the version marks the rules). bots/22 (4 Dec 2026, Warlock mode round 1): a Warp Portal opens guards only to Shadow Steps there (portalShadows). bots/21 (4 Dec 2026, Warlock mode): an open Warlock is at risk, and its Chain with it (warlockRisk). bots/20 (3 Dec 2026): the Warlock mode (a Chain needs a Warlock to cast it, Encore, Finders Keepers); the other modes play as bots/19
 
 /**
  * Squire is a beginner: it looks one move ahead, half-sees threats (`caution`) and now and then settles for a lesser move (`slip`), never a wild one.
@@ -23,7 +24,8 @@ export const BOT_VERSION = 'bots/19';
 export const PROFILES = {
   squire: { name: 'Squire', blurb: 'Plays loosely: misses threats, and sometimes settles for a lesser move.', hold: 0.6, depth: 1, beam: 5, noise: 2.5, slip: 0.5, slipRange: 8, caution: 0.2 },
   knight: { name: 'Knight', blurb: 'Plays soundly.', hold: 0.5, depth: 2, beam: 6, noise: 0.5, random: 0 },
-  warlock: { name: 'Warlock', blurb: 'Plans whole turns, and sees your answer coming.', depth: 2, beam: 6, noise: 0.05, reply: 6, plan: 2000, replyBudget: 400, deals: 2, ownHand: true, hold: 0.35, maxMs: 2500 },
+  // bots/24 (4 Dec 2026, studies/2026-12-04-warlock-proving/TOPBOT.md): the Warlock plays its best whole turns out to the end of the game (`rollMove`); beat the Knight 70% (116 games). Before, it answered each turn with the other side's best turn (`planMove`, still here) and tied the Knight.
+  warlock: { name: 'Warlock', blurb: 'Plays its best turns out to the end of the game, and keeps the one that wins most.', plan: 1500, keep: 6, roll: 8, rollDepth: 1, rollNoise: 0.5, hold: 0.35, noise: 0, ownHand: true, maxMs: 2500 },
 };
 
 // ---- how good a position is ----------------------------------------------------------------------------------------------------------------
@@ -31,7 +33,19 @@ export const PROFILES = {
 const simple = (s) => s.settings?.mode === 'simple-tokyo';
 /** simple-tokyo: can card `c` still act this turn (`now`), i.e. it did not arrive or act this turn? On a fresh turn every card can. */
 const live = (s, now) => (c) => !now || c.t !== s.turnNumber;
-const READY_VALUE = { knight: 4, maniac: 6, angel: 3.2, guardian: 1.8, lantern: 2.6 }, SPENT_VALUE = { knight: 2.6, maniac: 4, angel: 2, guardian: 1.1, lantern: 1.6 };
+const READY_VALUE = { knight: 4, maniac: 6, angel: 3.2, guardian: 1.8, lantern: 2.6, warlock: 4 }, SPENT_VALUE = { knight: 2.6, maniac: 4, angel: 2, guardian: 1.1, lantern: 1.6, warlock: 2.6 };
+/**
+ * The Warlock mode (3 Dec 2026): can `P`'s Chain be cast? `now`: a ready Warlock in play (or the Chain already resolving); later: a Warlock in play or in hand.
+ * A Chain with no Warlock to cast it is worth little. Always true in the other modes. (As tested on the scratch engine, studies/2026-12-03-the-chain-has-a-body/RESULTS.md;
+ * the bots still don't see that a Knight pair kills an unguarded ready Warlock.)
+ */
+const warlockMode = (s) => s.settings?.mode === 'warlock';
+/**
+ * bots/22 (4 Dec 2026, Warlock mode round 1): there a Warp Portal opens guarded cards only to Shadow Steps. How many attacks `P`'s wound Shadow Steps (and an
+ * Encore after one) give through a Portal (since bots/27 at most one: it opens once), if its Chain can be cast; in the other modes the Portal opens every attack (`null`: no limit).
+ */
+const portalShadows = (s, P, now) => (!warlockMode(s) ? null : !hasPortal(s, P.idx) || !casts(s, P, now) || !P.field.some((c) => c.key === 'knight' || c.key === 'maniac') ? 0 : Math.min(1, P.chain.filter((c, i) => c.key === 'shadow' || (c.key === 'encore' && P.chain[i - 1]?.key === 'shadow')).length));      // bots/27: the Portal opens once
+const casts = (s, P, now) => !warlockMode(s) || (now && s.phase === 'chain' && s.turn === P.idx) || (now ? P.field.some((c) => c.key === 'warlock' && !c.spent) : P.field.some((c) => c.key === 'warlock') || P.hand.some((c) => c.key === 'warlock'));
 // Since bots/13 (18 Nov 2026: Recover stands only attackers) a spent Guardian, Angel or Lantern Keeper stays spent until a Rally, so it is worth much less than
 // its ready value. Since bots/18 (spent audit) a spent Angel still saves and a spent Keeper still lights, like a spent Guardian still guards, so each keeps most of it
 // (bots/13 to 17: Angel 0.8, Keeper 0.8, when spent switched them off). Knights and Maniacs
@@ -57,6 +71,8 @@ const openCreatures = (s, Q) => Q.field.filter((c) => READY_VALUE[c.key] !== und
 function chainValue(s, c, P, O) {
   if (c.key === 'behind') { const sum = (Q) => openCreatures(s, Q).reduce((a, x) => a + hitCost(x), 0); return Math.max(0, Math.min(BEHIND_CAP, sum(O) - sum(P))); }
   if (c.key === 'shift' && !O.chain.length && !O.field.some((g) => g.key === 'guardian' && g.guards)) return CHAIN_VALUE.shift * DEAD_SHIFT;
+  if (c.key === 'encore') { const i = P.chain.indexOf(c); return i > 0 ? P.chain.slice(0, i).filter((x) => x.key !== 'encore').reduce((a, x) => a + chainValue(s, x, P, O), 0) : 0.3; }      // Warlock mode (bots/25): worth every spell before it, which it casts again
+  if (c.key === 'finders') return (c.slot ?? P.chain.indexOf(c)) === 2 ? 4 : 0.8;                                           // Warlock mode: only from slot III does it take
   return CHAIN_VALUE[c.key] ?? 0;
 }
 const HAND_CARD = 0.9, END_COST = 0.35, SLIP_RANGE = 2.5, LOSS_DANGER = 40;
@@ -66,7 +82,7 @@ const HEART_SPENT = 10;                                                         
  * Chain (each attacker is spent after its sequence, so one attacker cannot use both). With `now`, only what is still usable this turn counts: the Field
  * action if it is unused, and a wound spell only while the Chain can still be released (or is resolving); a second attack on offer counts as one more.
  */
-const usable = (s, now) => ({ field: !now || (!s.used.field && s.phase !== 'bonus'), chain: !now || s.phase === 'chain' || (!s.used.chain && s.phase !== 'bonus') });
+const usable = (s, now, P = s.players[s.turn]) => ({ field: !now || (!s.used.field && s.phase !== 'bonus'), chain: casts(s, P, now) && (!now || s.phase === 'chain' || (!s.used.chain && s.phase !== 'bonus')) });
 /** `{ n, by }`: `n` attacks in all, made by `by` different creatures (at most two: the Field action and a Shadow Step). */
 // Since bots/19 (19 Nov 2026 rules): the Field action needs an attacker that can strike (ready, a Maniac, which attacks while spent, or a spent Knight under its
 // owner's Lantern Keeper), but a Shadow Step takes ANY Knight or Maniac, ready or spent (the rule since 18 Nov 2026), and every Shadow Step wound is one more
@@ -88,7 +104,7 @@ const strikesSimple = (s, P, now, shadowOnly) => {
   return { n: Math.max(best, chain.n), by: Math.max(1, chain.by) };
 };
 const strikesOriginal = (s, P, now = false, own = false) => {
-  const u = usable(s, now), shadows = u.chain ? P.chain.filter((c) => c.key === 'shadow').length : 0, atk = P.field.filter((c) => c.key === 'knight' || c.key === 'maniac');
+  const u = usable(s, now, P), shadows = u.chain ? P.chain.filter((c) => c.key === 'shadow' || (c.key === 'encore' && P.chain[P.chain.indexOf(c) - 1]?.key === 'shadow')).length : 0, atk = P.field.filter((c) => c.key === 'knight' || c.key === 'maniac');
   const len = (c) => (c.key === 'maniac' || (c.key === 'knight' && P.field.some((x) => x.key === 'knight' && x.id !== c.id)) ? 2 : 1);
   const best = (xs) => xs.reduce((a, c) => Math.max(a, len(c)), 0);
   // `own` (the Warlock, since bots/14): a player may read their own hand, and a Rally in it readies a spent attacker without an action
@@ -100,7 +116,7 @@ const strikesOriginal = (s, P, now = false, own = false) => {
   const r = count(field(u.field, strikers));
   if (now && s.phase === 'bonus') { r.n += 1; r.by = Math.max(r.by, 1); }
   if (now) return r;
-  const q = count(field(true, hasResolve(s, P.idx) ? atk : strikers));
+  const q = count(field(true, hasResolve(s, P.idx) && !warlockMode(s) ? atk : strikers));      // Warlock mode (bots/26): a Resolve's Recover costs the Field action, so it frees no attack
   return { n: Math.max(r.n, q.n), by: Math.max(r.by, q.by) };
 };
 
@@ -109,11 +125,12 @@ function material(s, P, O) {
   if (P.hearts[0]?.spent) v -= HEART_SPENT;
   for (const c of P.field) {
     if (c.key === 'portal') v += simple(s) ? 2.5 : 4.5;                    // simple-tokyo: it only opens the way for Shadow Steps
+    else if (c.key === 'resolve' && warlockMode(s)) v += 1 + 0.6 * P.field.filter((x) => ['guardian', 'angel', 'lantern'].includes(x.key)).length;      // Warlock mode (bots/26): its Recover is paid; it is worth the protectors it can stand up again
     else if (c.key === 'resolve') v += 1.5 + 0.8 * P.field.filter((x) => x.key === 'knight' || x.key === 'maniac').length + 0.4 * P.field.filter((x) => ['guardian', 'angel', 'lantern'].includes(x.key)).length;       // free Recover: worth more the more creatures it keeps standing (since bots/19 its Recover readies every creature, 19 Nov 2026; bots/13 to 18: attackers only)
     else v += (c.spent ? SPENT_VALUE : READY_VALUE)[c.key] ?? 0;
     if (c.key === 'guardian' && c.guards) v += c.guards === P.hearts[0]?.id ? 1.4 : 0.7;
   }
-  for (const c of P.chain) v += chainValue(s, c, P, O) * HELD;
+  for (const c of P.chain) v += chainValue(s, c, P, O) * HELD * (casts(s, P, false) ? 1 : 0.1);
   return v;
 }
 /**
@@ -122,7 +139,7 @@ function material(s, P, O) {
  * second Guardian or an Angel never looked like a defence and the bot kept them in hand.
  */
 function chainOpens(s, att, def, now) {
-  if (simple(s) ? now && s.phase === 'bonus' : !usable(s, now).chain) return false;
+  if (simple(s) ? now && s.phase === 'bonus' : !usable(s, now, s.players[att]).chain) return false;
   const chain = simple(s) ? s.players[att].chain.filter(live(s, now)) : s.players[att].chain, heart = s.players[def].hearts[0];      // simple-tokyo: a spell wound this turn waits
   let shifts = chain.filter((c) => c.key === 'shift').length, fireballs = chain.filter((c) => c.key === 'fireball').length;
   const behinds = chain.filter((c) => c.key === 'behind').length;
@@ -148,10 +165,26 @@ const isGuardian = (c) => c.key === 'guardian';
  * How close `att` is to winning against `def` with the attacks it has: this turn's (`now`) or a fresh turn's. Only a blow on a spent Heart wins; on a ready
  * Heart it is a first blow, worth far less (the spent Heart itself is counted in `material`), unless the attacker has a second blow to follow it with.
  */
+/**
+ * Warlock mode (bots/25, round 4): blows on `def`'s spent Heart from the Fireballs in `att`'s Chain (and an Encore after one, which casts it again) that the Chain
+ * can cast. A Fireball is not an attack, so an Angel does not take it; a Guardian or a lit spent Heart (Lantern Keeper) does.
+ */
+function burn(s, att, def, now) {
+  const heart = s.players[def].hearts[0];
+  if (!warlockMode(s) || !heart.spent || isGuarded(s, heart) || !usable(s, now, s.players[att]).chain) return 0;
+  const ch = s.players[att].chain;
+  return ch.reduce((n, c, i) => n + (c.key === 'fireball' ? 1 : c.key === 'encore' ? ch.slice(0, i).filter((x) => x.key === 'fireball').length : 0), 0);
+}
 function pressure(s, att, def, now = false, own = false) {
-  const heart = s.players[def].hearts[0], bare = !isGuarded(s, heart), open = bare || chainOpens(s, att, def, now) || hasPortal(s, att);
+  const core = pressureCore(s, att, def, now, own);
+  return burn(s, att, def, now) ? Math.max(core, 32) : core;
+}
+function pressureCore(s, att, def, now = false, own = false) {
+  const heart = s.players[def].hearts[0], bare = !isGuarded(s, heart), viaChain = chainOpens(s, att, def, now), ps = portalShadows(s, s.players[att], now);
+  const open = bare || viaChain || (hasPortal(s, att) && ps !== 0);
   if (!open) return 0;
-  const { n, by } = strikes(s, s.players[att], now, own, simple(s) && !bare);       // simple-tokyo: a Heart opened by the Chain (or a Warp Portal) is reached only by that same Chain's Shadow Steps
+  let { n, by } = strikes(s, s.players[att], now, own, simple(s) && !bare);
+  if (!bare && !viaChain && ps !== null) { n = Math.min(n, ps); by = Math.min(by, ps); }       // Warlock mode: a Heart opened only by the Portal is reached only by Shadow Steps       // simple-tokyo: a Heart opened by the Chain (or a Warp Portal) is reached only by that same Chain's Shadow Steps
   if (!n) return 0;
   // It takes two creatures to defeat a Heart (since bots/5): the creature whose attack lands on a ready Heart is defeated, so it has no second attack, and
   // a ready Heart falls only to two attackers. One creature's double on it is a first blow that costs that creature (counted in `material`), not a win.
@@ -172,18 +205,35 @@ const EXPOSED = 0.6;
 // Devices count too (since bots/19): they are always spent, so one hit defeats them, and since 19 Nov 2026 a Lantern Keeper guards them. A Warp Portal can be
 // hit only by spells; Behind You never touches a device. Before bots/19 an open device looked safe, so the bot never covered one with a Keeper or a Guardian.
 const DEVICE_VALUE = { portal: 4.5, resolve: 2.5 };
+const WARLOCK_RISK = 0.6;
+/**
+ * The Warlock mode (bots/21, 4 Dec 2026): what `def` stands to lose through its Warlock. A ready Warlock that nothing guards falls to two hits in one turn (a
+ * Knight pair, a Maniac, a Fireball and its Encore), a spent one to one hit, and with it goes every spell its Chain could have cast. Before bots/21 a Warlock
+ * counted only as a creature, so the bots put a Guardian on one about 5% of the time and lost the Chain with it.
+ */
+function warlockRisk(s, att, def) {
+  if (!warlockMode(s)) return 0;
+  const A = s.players[att], D = s.players[def], hits = strikes(s, A).n + A.chain.filter((c) => c.key === 'fireball' || c.key === 'encore').length;
+  let worst = 0;
+  for (const w of D.field.filter((c) => c.key === 'warlock' && (!isGuarded(s, c) || (hasPortal(s, att) && portalShadows(s, A, false) !== 0)))) {
+    if (hits < (w.spent ? 1 : 2)) continue;
+    const others = D.field.filter((c) => c.key === 'warlock' && c.id !== w.id).length;      // a second Warlock (a Kissed or taken one) still casts
+    worst = Math.max(worst, (w.spent ? SPENT_VALUE.warlock : READY_VALUE.warlock) + (others ? 0 : D.chain.reduce((a, c) => a + chainValue(s, c, D, A), 0) * HELD));
+  }
+  return WARLOCK_RISK * worst;
+}
 function exposure(s, att, def) {
   const sim = simple(s), worthOf = (c) => SPENT_VALUE[c.key] ?? (sim && c.key === 'portal' ? 2.5 : DEVICE_VALUE[c.key]);
-  const A = s.players[att], atRisk = (c) => c.spent && worthOf(c) !== undefined;
+  const A = s.players[att], atRisk = (c) => c.spent && worthOf(c) !== undefined && c.key !== 'warlock';      // a spent Warlock: counted by warlockRisk
   const spent = s.players[def].field.filter((c) => atRisk(c) && !isGuarded(s, c));
-  const guardedSpent = !sim && hasPortal(s, att) ? s.players[def].field.filter((c) => atRisk(c) && isGuarded(s, c) && c.key !== 'portal') : [];      // simple-tokyo: attacks never pass Guard
-  if (!spent.length && !guardedSpent.length) return 0;
+  const ps = portalShadows(s, A, false), guardedSpent = !sim && hasPortal(s, att) && ps !== 0 ? s.players[def].field.filter((c) => atRisk(c) && isGuarded(s, c) && c.key !== 'portal').slice(0, ps ?? Infinity) : [];      // simple-tokyo: attacks never pass Guard
+  if (!spent.length && !guardedSpent.length) return warlockRisk(s, att, def);
   const sum = (xs) => xs.reduce((a, c) => a + worthOf(c), 0), byWorth = (xs) => [...xs].sort((a, b) => worthOf(b) - worthOf(a));
-  const fireballs = A.chain.filter((c) => c.key === 'fireball').length, attacks = strikes(s, A).n, hittable = (c) => sim || c.key !== 'portal';      // creatures never attack a Warp Portal
+  const fireballs = A.chain.filter((c) => c.key === 'fireball').length, attacks = strikes(s, A).n, hittable = (c) => sim || c.key !== 'portal' || warlockMode(s);      // creatures never attack a Warp Portal, except in the Warlock mode (bots/27)
   const behind = A.chain.some((c) => c.key === 'behind'), swept = behind ? spent.filter((c) => READY_VALUE[c.key] !== undefined) : [];
   const byAttack = byWorth([...spent, ...guardedSpent].filter((c) => hittable(c) && !swept.includes(c))).slice(0, attacks);
   const rest = byWorth(spent.filter((c) => !byAttack.includes(c) && !swept.includes(c))).slice(0, fireballs);
-  return EXPOSED * (sum(swept) + sum(byAttack) + sum(rest));
+  return EXPOSED * (sum(swept) + sum(byAttack) + sum(rest)) + warlockRisk(s, att, def);
 }
 /** Score of a position for `me` (higher is better). Reads only what a player can see. `caution` scales how much the other player's threat counts. */
 export function evaluate(s, me, caution = 1, own = false) {
@@ -199,7 +249,7 @@ export function evaluate(s, me, caution = 1, own = false) {
 
 // ---- choosing --------------------------------------------------------------------------------------------------------------------------------
 /** The moves that finish a forced sequence: resolving or skipping the head spell of a released Chain, and taking or declining a second attack. */
-const FINISH = new Set(['fireball', 'shift', 'kiss', 'rally', 'behind', 'shadow', 'skip', 'attack', 'decline']);
+const FINISH = new Set(['fireball', 'shift', 'kiss', 'rally', 'behind', 'shadow', 'skip', 'attack', 'decline', 'finders']);
 /**
  * A move and whatever it forces: a released Chain cannot be left half done, and a first attack is only worth what the second one after it is worth, so
  * such a position is never judged half way. Each spell left in the Chain and a second attack on offer is played with the best one-move-ahead choice.
@@ -415,6 +465,58 @@ function planMove(game, seat, profile, rng, trace, memo) {
   finishTrace(trace, 'turn', turns.map((t) => [t.line.map((m) => m.id).join(' > '), Math.round((t.score ?? t.v) * 100) / 100]));
   return pick.line[0];
 }
+// ---- the played-out planner (the Warlock tier since bots/24, after Sage, 27 Nov 2026) -----------------------------------------------------------------------
+/** `g` with what `me` cannot see filled in: the other hand and pile dealt from the cards they could hold (`unseenPool`), `me`'s own pile shuffled. */
+export function dealt(g, me, seed) {
+  const foe = 1 - me, pool = unseenPool(g, me), x = JSON.parse(JSON.stringify(g)), f = x.players[foe], size = f.hand.length, r = lcg(seed), cards = pool.slice();
+  for (let i = cards.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [cards[i], cards[j]] = [cards[j], cards[i]]; }
+  const fake = cards.map((key, i) => ({ id: `${foe}-${key}-x${i}`, key, owner: foe }));
+  f.hand = fake.slice(0, size); f.deck = fake.slice(size, size + f.deck.length);
+  const mine = x.players[me].deck;
+  for (let i = mine.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [mine[i], mine[j]] = [mine[j], mine[i]]; }
+  return x;
+}
+/** The quick policy both sides play in the Warlock's played-out games (and in the win-probability trace, web/sim/wp.js): the Knight looking one move ahead. */
+export const ROLL_POLICY = { ...PROFILES.knight, depth: 1, noise: 0.5, hold: 0 };
+/** Play `x` on to the end of the game (or 40 more turns: a half) with `policy` for both sides; 1 if `me` wins. */
+export function rollout(x, me, policy = ROLL_POLICY, r = Math.random) {
+  let g = x, made = 0, turn = g.turnNumber; const stop = g.turnNumber + 40;
+  while (g.phase !== 'over' && g.turnNumber < stop) {
+    if (g.turnNumber !== turn) { turn = g.turnNumber; made = 0; }
+    let m;
+    if (++made > TURN_LIMIT) { const all = legalMoves(g); m = all.find((q) => q.type === 'end') ?? all.find((q) => q.type === 'decline') ?? all.find((q) => q.type === 'skip'); }
+    else m = chooseMove(g, g.turn, policy, r);
+    g = apply(g, m);
+  }
+  return g.phase === 'over' ? (g.winner === me ? 1 : 0) : 0.5;
+}
+/**
+ * The played-out choice (`profile.roll`): its `keep` best whole turns (`searchTurn`), each played on to the end of the game `roll` times on dealt hands by a
+ * quick Knight-like policy for both sides; the turn that wins most is taken (its own score breaks ties). The rounds go candidate by candidate, so when the
+ * clock (`maxMs`) runs out every candidate has had the same number of games. A Chain held for a later release, or a Warlock kept back, is judged by how the
+ * game goes on from it, which a one-position score cannot see.
+ */
+function rollMove(game, seat, profile, rng, trace, memo) {
+  const planned = memo?.plan?.get(posKey(game));
+  if (planned) return finishTrace(trace, 'plan', [[planned.id, 0]]) ?? planned;
+  const t0 = Date.now(), maxMs = profile.maxMs ?? Infinity;
+  const turns = searchTurn(game, seat, { budget: profile.plan, keep: profile.keep, own: true, deadline: t0 + maxMs / 3 });
+  let pick = turns[0];
+  if (turns[0].v < 1e5 && turns.length > 1) {
+    const seed = Math.floor(rng() * 2 ** 30), policy = { ...ROLL_POLICY, depth: profile.rollDepth ?? 1, noise: profile.rollNoise ?? 0.5 };      // every candidate is played on the same deals and dice in round k (paired), so they differ by the turn, not the luck
+    for (const t of turns) { t.w = 0; t.n = 0; }
+    const was = holding; holding = false;                                  // the played-out games are played by plain policies
+    try {
+      for (let k = 0; k < profile.roll && (k === 0 || Date.now() < t0 + maxMs); k++) for (const t of turns) {
+        t.w += t.g.phase === 'over' ? (t.g.winner === seat ? 1 : 0) : rollout(dealt(t.g, seat, seed + 7919 * k), seat, policy, lcg(seed + 31 * k)); t.n++;
+      }
+    } finally { holding = was; }
+    pick = turns.reduce((a, b) => (b.w / b.n + 1e-4 * b.v > a.w / a.n + 1e-4 * a.v ? b : a));
+  }
+  if (memo) { memo.plan = new Map(); let g = game; for (const m of pick.line) { memo.plan.set(posKey(g), m); g = apply(g, m); } }
+  finishTrace(trace, 'roll', turns.map((t) => [t.line.map((m) => m.id).join(' > '), t.n ? Math.round((100 * t.w) / t.n) / 100 : 1]));
+  return pick.line[0];
+}
 const finishTrace = (trace, kind, top) => { if (trace) { trace.kind = kind; trace.top = top; } return null; };
 
 /**
@@ -437,6 +539,15 @@ export function chooseMove(game, seat, profile = PROFILES.knight, rng = Math.ran
   const moves = sensible(game);
   const done = (m, kind, list = []) => { if (trace) { trace.kind = kind; trace.top = list.slice(0, 4).map((x) => [x.m.id, Math.round(x.score * 100) / 100]); } return m; };
   if (moves.length === 1) return done(moves[0], 'only');
+  if (profile.greedyChain) {                                             // the ablation (web/sim: 'warlock.greedychain'): every Chain move it makes is the one the Knight, looking one move ahead, would make now
+    const k = chooseMove(game, seat, ROLL_POLICY, rng);
+    if (chainMove(game, k)) { if (memo) memo.plan = null; return done(k, 'chain-greedy'); }
+    const m = rollMove(game, seat, { ...profile, greedyChain: false }, rng, trace, memo);
+    if (!chainMove(game, m)) return m;
+    if (memo) memo.plan = null;
+    return done(k, 'chain-greedy');
+  }
+  if (profile.roll) return rollMove(game, seat, profile, rng, trace, memo);
   if (profile.plan) return planMove(game, seat, profile, rng, trace, memo);
   const nonEnd = moves.filter((m) => m.type !== 'end');
   if (profile.random && nonEnd.length && rng() < profile.random) return done(nonEnd[Math.floor(rng() * nonEnd.length)], 'random');
@@ -471,6 +582,25 @@ export function chooseMove(game, seat, profile = PROFILES.knight, rng = Math.ran
     return done(pick[0].m, 'search', pick);
   }
   return done(scored.reduce((a, b) => (b.score > a.score ? b : a)).m, 'search', [...scored].sort((a, b) => b.score - a.score));
+}
+
+/** A Chain decision: winding a spell, releasing, or (while the Chain resolves) the head spell's target or skipping it. Deploys, instants, attacks and Guardian moves made mid-release are not. */
+export const chainMove = (g, m) => ['wind', 'release', 'skip'].includes(m.type) || (g.phase === 'chain' && !['deploy', 'recover', 'reguard', 'cast', 'attack', 'end'].includes(m.type));
+/**
+ * A profile by id, with variants for batches (web/sim.mjs): `warlock.fixed` plays every candidate out the full `roll` times with no clock, so a busy machine
+ * plays the same bot as an idle one (since 4 Dec 2026: under load the 2.5 s clock left most candidates one or two games); `.greedychain` makes its Chain moves
+ * (wind, release, the order, skipping) the Knight's, to measure what planning the Chain is worth. Variants combine: `warlock.fixed.greedychain`.
+ */
+export function profileFor(id) {
+  const [base, ...mods] = String(id).split('.'), p = PROFILES[base];
+  if (!p) return null;
+  const out = { ...p };
+  for (const m of mods) {
+    if (m === 'fixed') out.maxMs = Infinity;
+    else if (m === 'greedychain') out.greedyChain = true;
+    else return null;
+  }
+  return out;
 }
 
 /** Most moves a bot may make in one turn before it is made to finish it: a backstop so that no turn can run on for ever, whatever it prefers. */

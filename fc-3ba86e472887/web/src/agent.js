@@ -9,9 +9,9 @@
  * Nothing here knows a rule: every move comes from the engine's `legalMoves`, is sent whole to `apply`, and every sentence is read from the state.
  * The log is the same format as a bot batch's observer log, so `replay` rebuilds a game from it and `analyze` (web/sim/analyze.js) reports on it.
  */
-import { newGame, legalMoves, apply, viewFor, locate, isGuarded, isBacked, protector, hasPortal, hasResolve, CARDS, DECK, CHAIN_MAX } from '../../src/index.js?v=f047784';
-import { LOG_SCHEMA, DEFAULT_LIMITS, POLICIES, prepare, snapshot, keyOf } from './match.js?v=f047784';
-import { PROFILES } from './bot.js?v=f047784';
+import { legalMoves, apply, viewFor, locate, isGuarded, isBacked, protector, hasPortal, hasResolve, caster, modeOf, cardsFor, deckFor, CARDS, CHAIN_MAX } from '../../src/index.js?v=dbb0a43';
+import { LOG_SCHEMA, DEFAULT_LIMITS, POLICIES, gameFor, snapshot, keyOf } from './match.js?v=dbb0a43';
+import { PROFILES } from './bot.js?v=dbb0a43';
 
 export const AGENT_VERSION = 'agent/1';
 const bare = (s) => { const { events, ...rest } = s; return rest; };
@@ -28,19 +28,19 @@ function whose(s, id) {
   const { card, zone, p } = at;
   if (zone === 'hearts') return `p${p.idx}'s Heart`;
   if (zone === 'field' || zone === 'hand') return `p${p.idx}'s ${named(card)}`;
-  return `${named(card)} in p${p.idx}'s ${zone === 'chain' ? `Chain (slot ${SLOT[p.chain.indexOf(card)]})` : zone === 'discard' ? 'discard pile' : zone}`;
+  return `${named(card)} in p${p.idx}'s ${zone === 'chain' ? `Chain (slot ${SLOT[card.slot ?? p.chain.indexOf(card)]})` : zone === 'discard' ? 'discard pile' : zone}`;
 }
 
 /** One legal move in words. `s` is the game it is legal in. */
 export function describeMove(s, m) {
   const w = (id) => whose(s, id), me = `p${s.turn}`;
   switch (m.type) {
-    case 'deploy': return m.dest === 'guard' ? `Deploy ${nameOf(m.cardId)} to guard ${w(m.targetId)} (Field action)` : `Deploy ${nameOf(m.cardId)} to your field${keyOf(m.cardId) === 'maniac' ? ' (enters spent, attacks anyway)' : ''}${CARDS[keyOf(m.cardId)]?.instant ? ' (free: instant creature)' : ' (Field action)'}`;
+    case 'deploy': return m.dest === 'guard' ? `Deploy ${nameOf(m.cardId)} to guard ${w(m.targetId)} (Field action)` : `Deploy ${nameOf(m.cardId)} to your field${keyOf(m.cardId) === 'maniac' ? ' (enters spent, attacks anyway)' : ''}${cardsFor(modeOf(s))[keyOf(m.cardId)]?.instant ? ' (free: instant creature)' : ' (Field action)'}`;
     case 'attack': return `${m.bonus ? 'Second attack: ' : ''}${nameOf(m.cardId)} attacks ${w(m.targetId)}${m.bonus ? '' : ' (Field action)'}`;
     case 'reguard': return `Move ${nameOf(m.cardId)} to guard ${w(m.targetId)} (free, once a turn; it stays ready)`;
-    case 'recover': return hasResolve(s, s.turn) ? `Recover: stand all ${me}'s spent creatures (free: Heaven’s Resolve)` : `Recover: stand ${me}'s spent Knights and Maniacs (Field action)`;
-    case 'wind': return `Wind ${nameOf(m.cardId)} into the next free slot of the Chain; the Chain then reads ${m.keys.split(',').map((k) => CARDS[k].name).join(', ')} (Chain action)`;
-    case 'release': return `Release the Chain: its spells resolve top to bottom (slot I, II, III) (Chain action)`;
+    case 'recover': return hasResolve(s, s.turn) ? `Recover: stand all ${me}'s spent creatures (${modeOf(s) === 'warlock' ? 'Heaven’s Resolve; Field action' : 'free: Heaven’s Resolve'})` : `Recover: stand ${me}'s spent Knights and Maniacs${modeOf(s) === 'warlock' ? ' and Warlocks' : ''} (Field action)`;
+    case 'wind': return `Wind ${nameOf(m.cardId)} into slot ${SLOT[m.pos]} of the Chain (its next free slot); the Chain then reads ${m.keys.split(',').map((k) => CARDS[k].name).join(', ')} (Chain action)`;
+    case 'release': { const w = caster(s, s.turn); return `Release the Chain: ${w ? `your ${nameOf(w.id)} casts it and turns spent; ` : ''}its spells resolve top to bottom (slot I, II, III) (Chain action)`; }
     case 'cast': return `Play the instant ${nameOf(m.cardId)}: ${m.spell === 'rally' ? `ready ${w(m.targetId)}` : `take ${w(m.targetId)}${m.toId ? `, it will guard ${w(m.toId)}` : ''}`} (free)`;
     case 'fireball': return `Fireball hits ${w(m.targetId)}`;
     case 'shift': return locate(s, m.targetId)?.zone === 'chain' ? `Shift returns ${w(m.targetId)} to its owner's hand` : `Shift returns ${w(m.targetId)} to its owner's hand`;
@@ -48,6 +48,7 @@ export function describeMove(s, m) {
     case 'shadow': return `Shadow Step: ${nameOf(m.attackerId)} attacks ${w(m.targetId)} (no Field action)`;
     case 'rally': return `Rally readies ${w(m.targetId)}`;
     case 'kiss': return `Witch’s Kiss takes ${w(m.targetId)}${m.toId ? `, it will guard ${w(m.toId)}` : ''}`;
+    case 'finders': return `Finders Keepers takes ${w(m.targetId)}: it moves to your field as it is`;
     case 'skip': return `Skip ${nameOf(s.players[s.turn].chain[0].id)}: discard it with no effect`;
     case 'decline': return 'Decline the second attack';
     case 'end': return 'End the turn';
@@ -62,6 +63,7 @@ function inField(s, c) {
   if (CARDS[c.key].kind === 'creature') tags.push(c.spent ? 'SPENT' : 'ready');
   if (c.key === 'guardian') tags.push(c.guards ? `guards ${c.guards === s.players[c.owner].hearts[0].id ? 'the Heart' : nameOf(c.guards)}` : 'guards nothing');
   if (c.key === 'knight' && isBacked(s, c)) tags.push('paired');
+  if (c.key === 'warlock') tags.push(c.spent ? 'cannot cast until readied' : 'can cast your Chain');
   if (c.key !== 'guardian' && isGuarded(s, c)) tags.push('guarded');
   return `${named(c)}${tags.length ? ` (${tags.join(', ')})` : ''}`;
 }
@@ -76,11 +78,14 @@ export function describeState(s, { gameId = null, moves = true } = {}) {
     const h = p.hearts[0], prot = protector(s, p.idx), tags = [h.spent ? 'SPENT (one more blow ends the game)' : 'ready', ...(isGuarded(s, h) ? ['guarded'] : []), ...(prot ? [`an Angel would take the blow`] : [])];
     out.push('', `p${p.idx}${s.phase !== 'over' && p.idx === s.turn ? ' (to play)' : ''}: Heart ${tags.join(', ')} | pile ${p.deck.length}, hand ${p.hand.length}${p.dry ? ' | pile is empty' : ''}${hasPortal(s, p.idx) ? ' | has a Warp Portal' : ''}`);
     out.push(`  field:   ${list(p.field, (c) => inField(s, c))}`);
-    out.push(`  chain:   ${Array.from({ length: CHAIN_MAX }, (_, i) => `${SLOT[i]} ${p.chain[i] ? named(p.chain[i]) : '-'}`).join(' | ')}`);
+    out.push(`  chain:   ${Array.from({ length: CHAIN_MAX }, (_, i) => `${SLOT[i]} ${(c => c ? named(c) : '-')(p.chain.find((x, j) => (x.slot ?? j) === i))}`).join(' | ')}`);
     out.push(`  discard: ${list(p.discard)}`);
     out.push(`  hand:    ${p.hand.length && p.hand.every((c) => c.hidden) ? `${p.hand.length} hidden cards` : list(p.hand)}`);
   }
-  if (s.phase === 'chain') out.push('', `The Chain of p${s.turn} is releasing: choose a target for ${named(s.players[s.turn].chain[0])}, or skip it. Instants, and the allowances not yet used, may still be played between spells.`);
+  if (s.phase === 'chain') {
+    const head = s.players[s.turn].chain[0], next = s.castList?.[s.echo ?? 0], extra = head.key === 'encore' ? (next ? ` Encore casts ${CARDS[next].name} again (${(s.echo ?? 0) + 1} of ${s.castList.length} spells before it).` : ' Encore has no spell before it to cast: skip it.') : head.key === 'finders' ? (head.slot === 2 ? ' Finders Keepers is in slot III, so it can take.' : ' Finders Keepers is not in slot III, so it can only be skipped.') : '';
+    out.push('', `The Chain of p${s.turn} is releasing: choose a target for ${named(head)}, or skip it.${extra} Instants, and the allowances not yet used, may still be played between spells.`);
+  }
   if (s.phase === 'bonus') out.push('', `A second attack is on offer for ${nameOf(s.bonus.cardId)}: attack again or decline. Nothing else is legal.`);
   if (moves && s.phase !== 'over') {
     const all = legalMoves(s);
@@ -105,9 +110,10 @@ export function describeEvents(after) {
       case 'rescue': out.push(`${nameOf(e.id)} takes the blow meant for ${nameOf(e.saved)} and is defeated`); break;
       case 'bonus': out.push('a second attack is on offer'); break;
       case 'reguard': out.push(`${w(e.id)} now guards ${e.to ? w(e.to) : 'nothing'}`); break;
-      case 'recover': out.push(`p${e.p} recovers: ${e.free ? 'all their spent creatures stand' : 'their spent Knights and Maniacs stand'}`); break;
+      case 'recover': out.push(`p${e.p} recovers: ${e.free || e.all ? 'all their spent creatures stand' : `their spent Knights and Maniacs${modeOf(after) === 'warlock' ? ' and Warlocks' : ''} stand`}`); break;
       case 'wind': out.push(`${nameOf(e.id)} is wound into the Chain`); break;
-      case 'release': out.push(`p${e.p} releases the Chain`); break;
+      case 'release': out.push(`p${e.p} releases the Chain${e.caster ? `: ${nameOf(e.caster)} casts it and turns spent` : ''}`); break;
+      case 'finders': out.push(`Finders Keepers takes ${nameOf(e.id)} from p${e.from}: it now plays for p${e.by}`); break;
       case 'cast': out.push(`${nameOf(e.id)} is played (${e.from})`); break;
       case 'fireball': out.push(`Fireball hits ${w(e.hit)}`); break;
       case 'shift': out.push(`Shift returns ${nameOf(e.id)} to its owner's hand`); break;
@@ -117,7 +123,8 @@ export function describeEvents(after) {
       case 'behind': out.push(`Behind You hits ${e.hits.length} creature${e.hits.length === 1 ? '' : 's'}: ${e.hits.map(nameOf).join(', ') || 'none'}`); break;
       case 'shadow': out.push(`Shadow Step lets ${w(e.id)} attack`); break;
       case 'kiss': out.push(`Witch’s Kiss takes ${nameOf(e.id)} from p${e.from}'s ${e.zone}${e.to === 'field' ? '; it enters play ready' : '; it goes to hand'}`); break;
-      case 'skip': out.push(`${nameOf(e.id)} is skipped`); break;
+      case 'finders': return `Finders Keepers takes ${w(m.targetId)}: it moves to your field as it is`;
+    case 'skip': out.push(`${nameOf(e.id)} is skipped`); break;
       case 'end': out.push(`p${e.p} ends the turn`); break;
       case 'win': out.push(`p${e.p} WINS`); break;
       default: out.push(e.t);
@@ -127,15 +134,18 @@ export function describeEvents(after) {
 }
 
 /** The rules, short, with the cards read from the engine's own data. */
-export function rulesText() {
-  const cards = Object.entries(CARDS).filter(([k]) => k !== 'heart').map(([k, c]) => `  ${c.name} x${DECK[k]} (${c.instant ? 'instant ' : ''}${c.kind}): ${c.text}`);
+export function rulesText(mode) {
+  const DECK = deckFor(mode), C = cardsFor(mode);
+  const cards = Object.entries(C).filter(([k]) => k !== 'heart' && DECK[k]).map(([k, c]) => `  ${c.name} x${DECK[k]} (${c.instant ? 'instant ' : ''}${c.kind}): ${c.text}`);
+  if (mode === 'warlock') cards.unshift(`  Warlock x1, starts in your hand, outside the deck (creature): ${C.warlock.text}`);
   return [
     'FIELD + CHAIN, RESTRICTED. Two players, p0 goes first. Defeat the other player\'s Heart: the first successful attack on it turns it spent AND DEFEATS THE ATTACKER (so it has no second attack); a second successful attack, by another creature, defeats the Heart. It takes two creatures to defeat a Heart.',
     `Each player has a Heart and a starting Guardian guarding it, and shuffles a ${Object.values(DECK).reduce((a, b) => a + b, 0)}-card deck; hand 5; draw one at the start of your turn (no reshuffle). No HP, mana or counters.`,
     'Three rules: HIT a ready card turns it spent; a hit on a spent card defeats it (devices enter spent, so any hit defeats them). SPENT: one more hit defeats it; a spent creature cannot attack or be moved, but its effects still work (a spent Guardian still guards, a spent Angel still saves, a spent Lantern Keeper still lights). Exceptions printed on cards: a Maniac attacks even while spent, a Lantern Keeper lets your spent creatures attack as if ready, Shadow Step uses a spent attacker; Recover stands spent Knights and Maniacs (with a Heaven\'s Resolve, all your creatures), Rally any one creature. GUARD: a guarded card cannot be hit by attacks or spells (a Guardian guards one card; a Lantern Keeper, ready or spent, guards your other spent cards: creatures, devices, and a Heart after its first blow, never a Guardian or a Lantern Keeper; a Warp Portal lets your attacks ignore Guard). A Guardian whose card leaves play goes back to its owner\'s hand.',
-    'A turn has two allowances, each once, any order: FIELD action (deploy, attack, or Recover; an instant creature, the Lantern Keeper or the Maniac, is deployed without it) and CHAIN action (wind a Fireball/Shift/Behind You/Shadow Step into the next free slot of your Chain, or Release the Chain). Instants (Rally, Witch\'s Kiss) and card effects never use an allowance; instants are played any time on your turn. MOVING A GUARDIAN is free once a turn: one ready Guardian may move onto another of your cards any time on your turn (never between a creature\'s two attacks). The Chain has three slots and resolves top to bottom (slot I, II, III); each spell may be skipped.',
-    'THE END OF THE PILES: when your own draw pile is empty, you have no Guardians: the draw that empties it discards yours, and you cannot bring one into play after.',
+    `A turn has two allowances, each once, any order: FIELD action (deploy, attack, or Recover${mode === 'warlock' ? '' : '; an instant creature, the Lantern Keeper or the Maniac, is deployed without it'}) and CHAIN action (wind a Fireball/Shift/Behind You/Shadow Step into the next free slot of your Chain, or Release the Chain). Instants (Rally, Witch\'s Kiss) and card effects never use an allowance; instants are played any time on your turn. MOVING A GUARDIAN is free once a turn: one ready Guardian may move onto another of your cards any time on your turn (never between a creature\'s two attacks). The Chain has three slots and resolves top to bottom (slot I, II, III); each spell may be skipped.`,
+    mode === 'warlock' ? 'THE END OF THE PILES: while your own draw pile is empty, nothing of yours is guarded (your Guardians stay in play but guard nothing).' : 'THE END OF THE PILES: when your own draw pile is empty, you have no Guardians: the draw that empties it discards yours, and you cannot bring one into play after.',
     'Only Knights and Maniacs attack. An attack turns the attacker spent. An attack on a Heart with an Angel (ready or spent) defeats the Angel instead (the attacker survives, spent). "Attacks twice": the second attack comes straight after the first, nothing between. A Maniac attacks twice; a Knight attacks twice if you have another Knight ("paired").',
+    ...(mode === 'warlock' ? ['DOERS AND PROTECTORS (this mode, overriding the lines above): Guardians, Angels and Lantern Keepers protect, and a card that protects is never guarded (no Guardian goes onto an Angel or a Keeper, and a Keeper never guards one). A Lantern Keeper guards your spent creatures and your spent Heart, never a device, and it does NOT let spent creatures attack: only a Maniac (its text) or a Shadow Step makes a spent attacker attack. A spent creature cannot attack, cast or move. Heaven\'s Resolve: your Recover readies all your creatures, and Recover always uses the Field action. A creature or device taken by Witch\'s Kiss enters as if just played, so a Maniac enters spent. A card you take is yours.', 'WARLOCK MODE: the Maniac and the Lantern Keeper are NOT instant creatures here (deploying either uses the Field action). A Warp Portal opens ONCE: one Shadow Step attack of yours may hit a guarded card, then the Portal is defeated (so the second attack after it, or an Encore\'s recast, meets the guards again). Attacks CAN hit a Warp Portal here. You can Release only while you have a READY Warlock in play; it casts the Chain and turns spent as the release begins. Recover also readies Warlocks. A Warlock never attacks; it can be guarded, lit and hit like any creature. Encore casts EVERY spell this release cast before it again, one at a time in the same order, each a new cast with a new target (so Encore third repeats the first two spells); first in a release, or after only skipped spells, it has nothing to cast; you may skip any one of its casts (that skips only that cast). A defeated Warlock goes back to its owner’s hand (never to a discard pile), so you can deploy it again. Fireball can hit a SPENT Heart (that defeats it and wins the game); it can never hit a ready Heart or a guarded one, and an Angel does not stop a Fireball (it is not an attack). CHAIN SLOTS ARE PLACES here: a spell stays in its slot until it is cast or taken; a spell taken by a Kiss or a Shift leaves its slot empty (nothing slides up), Wind fills the lowest empty slot, and a release passes an empty slot. Finders Keepers works only from slot III (whatever happened to the slots above it): it takes an unguarded enemy creature other than a Guardian or a Warlock onto your field, ready or spent as it was.'] : []),
     'Cards:', ...cards,
     'Full rules: docs/RULES.md. The engine decides what is legal: you only ever choose from the numbered list.',
   ].join('\n');
@@ -146,14 +156,13 @@ export function rulesText() {
  * `player` is the name both seats go under in the log and the reports (an agent plays both seats): "opus", "haiku", "agent"...
  */
 export function startGame({ seed = 1, setup = null, gameId = null, player = 'agent', vs = null, agentSeat = 0 } = {}) {
-  let game = newGame(seed, setup?.deck ? { deck: setup.deck } : {});
-  if (setup) game = prepare(game, setup);
+  const game = gameFor(seed, setup);
   if (vs && !PROFILES[vs] && !POLICIES.includes(vs)) throw new Error(`Unknown bot "${vs}". Use ${[...Object.keys(PROFILES), ...POLICIES].join(', ')}.`);
   if (![0, 1].includes(agentSeat)) throw new Error('--agent-seat must be 0 or 1.');
   // With `vs`, the agent plays one seat and that bot plays the other: the game is named for both, so reports split by who played.
   const bots = vs ? (agentSeat === 0 ? [player, vs] : [vs, player]) : [player, player], id = gameId ?? (vs ? `${bots[0]}-${bots[1]}-s${seed}` : `${player}-s${seed}`);
   const records = [
-    { k: 'game', schema: LOG_SCHEMA, gameId: id, seed, bots, setup, limits: DEFAULT_LIMITS, versions: { agent: AGENT_VERSION, deck: setup?.deck ?? DECK }, initial: bare(game) },
+    { k: 'game', schema: LOG_SCHEMA, gameId: id, seed, bots, setup, limits: DEFAULT_LIMITS, versions: { agent: AGENT_VERSION, deck: setup?.deck ?? deckFor(setup?.mode) }, initial: bare(game) },
     { k: 'turn', n: game.turnNumber, seat: game.turn, state: bare(game) },
   ];
   return { game, gameId: id, bots, records, vs: vs ? { bot: vs, agentSeat } : null };

@@ -6,7 +6,7 @@
  *   drop    a place a source can be dropped: a card, a Chain slot, a discard pile, or the player's own field
  *   step    what happens after a drop: commit the one move left, or ask for a second choice
  */
-import { locate, CARDS } from '../../src/index.js?v=f047784';
+import { locate, CARDS } from '../../src/index.js?v=dbb0a43';
 
 export const dropKey = {
   card: (id) => `card:${id}`,
@@ -14,7 +14,7 @@ export const dropKey = {
   pile: (owner) => `pile:${owner}`,
   field: () => 'zone:field',
 };
-const SPELL_MOVES = ['fireball', 'shift', 'kiss', 'rally', 'behind', 'shadow'];
+const SPELL_MOVES = ['fireball', 'shift', 'kiss', 'rally', 'behind', 'shadow', 'finders'];      // finders: the Warlock mode's Finders Keepers
 
 /** The card a move is made with, or null for a move with no card (End turn, Draw, Release, Recover, Skip). */
 export function sourceOf(view, move, seat) {
@@ -65,7 +65,7 @@ export function dropsOf(view, sourceMoves, seat, { open = false } = {}) {
   // The engine offers one winding where two would leave the same Chain (a Fireball wound beside a Fireball: in front or behind is the same Chain), so only
   // the first of those slots would be a place to drop. Every slot that gives the same Chain as an offered winding takes that winding.
   const winds = sourceMoves.filter((m) => m.type === 'wind');
-  if (winds.length) {
+  if (winds.length && view.players[seat].chain.every((c, i) => (c.slot ?? i) === i)) {      // (not with an empty slot above a full one, Warlock mode: then only the slot it is wound into takes it)
     const chain = view.players[seat].chain.map((c) => c.key), key = locate(view, winds[0].cardId)?.card.key;
     for (let pos = 0; pos <= chain.length; pos++) {
       const k = dropKey.slot(seat, pos); if (out.has(k)) continue;
@@ -93,6 +93,7 @@ function phrase(view, m) {
     case 'rally': return ['one of your creatures', 'to ready it'];
     case 'behind': return ['the table', 'to hit every unguarded creature, yours too'];
     case 'shadow': return ['an enemy card', 'to attack it'];
+    case 'finders': return ['an enemy creature', 'to take it'];
     default: return null;
   }
 }

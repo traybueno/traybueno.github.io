@@ -136,7 +136,7 @@ export function layout(view, viewer, { gather = null, order = null, gap = null, 
       const s = at(CHAIN.x, CHAIN.z0 + CHAIN.dz * k);
       slots.push({ owner: P.idx, index: k, ...s, yaw: side > 0 ? 0 : Math.PI, scale: CHAIN_SCALE });
       numerals.push({ text: NUMERALS[k], x: s.x - 2.6, z: s.z });
-      const c = P.chain[k];
+      const c = P.chain.find((x, i) => (x.slot ?? i) === k);      // Warlock mode: a spell keeps its slot, so a slot can be empty above a full one
       if (c) cards.push(place(c, side, { zone: 'chain', ...s, y: 0.05, scale: CHAIN_SCALE }));
     }
   }

@@ -11,13 +11,13 @@
  * letter is spent, `G>h` is a Guardian guarding the Heart and `G>2` one guarding the 2nd card of that field. Moves name a card in play by its letter and
  * place in its field (`K2`, `h` the Heart), a card of the other player with a leading `o`, and a card in a discard pile or a Chain with `d` or `c`.
  * `=s` the target turned spent, `=x` it was defeated, `=r` an Angel took the blow, `=W` the attack won. The last line is `end win=p1 turns=12` and the final position.
- * Only counts are logged for hands and piles: the log never says which cards are in a hand.
+ * Only counts are logged for hands and piles, except the seats a `MatchLog` is given `hands` for (the browser's own games): the log never says which cards are in a hand.
  */
-import { newGame, legalMoves, apply, locate, viewFor, CARDS, DECK } from '../../src/index.js?v=f047784';
-import { makeBot, PROFILES, TURN_LIMIT, BOT_VERSION } from './bot.js?v=f047784';
+import { newGame, legalMoves, apply, locate, viewFor, CARDS, deckFor } from '../../src/index.js?v=dbb0a43';
+import { makeBot, PROFILES, TURN_LIMIT, BOT_VERSION, profileFor } from './bot.js?v=dbb0a43';
 
-const CODE = { knight: 'K', maniac: 'M', guardian: 'G', angel: 'A', lantern: 'L', portal: 'P', resolve: 'H', fireball: 'F', shift: 'S', behind: 'B', shadow: 'D', rally: 'R', kiss: 'W' };
-export const LEGEND = '# fcr1 K Knight, M Maniac, G Guardian, A Angel, L Lantern Keeper, P Portal, H Heaven\'s Resolve, F Fireball, S Shift, B Behind You, D Shadow Step, R Rally, W Witch\'s Kiss; lower case = spent; G>h guards the Heart, G>n the nth card of that field';
+const CODE = { knight: 'K', maniac: 'M', guardian: 'G', angel: 'A', lantern: 'L', portal: 'P', resolve: 'H', fireball: 'F', shift: 'S', behind: 'B', shadow: 'D', rally: 'R', kiss: 'W', warlock: 'Y', encore: 'E', finders: 'X' };
+export const LEGEND = '# fcr1 K Knight, M Maniac, G Guardian, A Angel, L Lantern, P Portal, H Resolve, F Fireball, S Shift, B Behind You, D Shadow Step, R Rally, W Kiss, Y Warlock, E Encore, X Finders; lower case = spent; G>h guards the Heart, G>n the nth card of that field';
 
 const letter = (c) => (c.spent ? CODE[c.key].toLowerCase() : CODE[c.key]);
 /** A card in play named by its letter and place in its field ("K2"), the Heart as "h"; a card of the other player gets a leading "o". */
@@ -63,22 +63,33 @@ export function token(before, move, after) {
     case 'cast': return move.spell === 'rally' ? `ra:${r(move.targetId)}` : `ki:${r(move.targetId)}${move.toId ? `>${r(move.toId)}` : ''}`;
     case 'rally': return `ra:${r(move.targetId)}`;
     case 'kiss': return `ki:${r(move.targetId)}${move.toId ? `>${r(move.toId)}` : ''}`;
+    case 'finders': return `fk:${r(move.targetId)}`;
     default: return move.type;
   }
 }
 
-/** Collects the log. Call `move(before, move, after)` for every move made, in order, then read `text()`. */
+/**
+ * Collects the log. Call `move(before, move, after)` for every move made, in order, then read `text()`.
+ * `hands: [0]` (the browser's own games, gamelog.js) also lists the hand of each seat named there, by card letter, on the turn line after the field: `|hand0 K,M,G`.
+ * The other seat's hand is never written. `partial()` is the log so far, including a turn still in progress.
+ */
 export class MatchLog {
-  constructor(meta = '') { this.lines = [LEGEND, `# ${meta}`.trim()]; this.turn = null; this.moves = []; }
+  constructor(meta = '', { hands = [] } = {}) { this.lines = [LEGEND, `# ${meta}`.trim()]; this.turn = null; this.moves = []; this.hands = hands; }
   flush() { if (this.turn) this.lines.push(`${this.turn}|mv ${this.moves.join(' ')}`); this.turn = null; this.moves = []; }
   /** Record `move`, played in `before` giving `after`. */
   move(before, move, after) {
-    if (!this.turn || before.turnNumber !== this.n) { this.flush(); this.n = before.turnNumber; this.turn = `t${before.turnNumber} p${before.turn}|${snapshot(before)}`; }
+    if (!this.turn || before.turnNumber !== this.n) {
+      this.flush(); this.n = before.turnNumber;
+      const hands = this.hands.map((seat) => `|hand${seat} ${before.players[seat].hand.map((c) => CODE[c.key]).join(',') || '-'}`).join('');
+      this.turn = `t${before.turnNumber} p${before.turn}|${snapshot(before)}${hands}`;
+    }
     this.moves.push(token(before, move, after));
   }
   /** The last line: who won (or `-` when the game was stopped) and the final position. */
   finish(game) { this.flush(); this.lines.push(`end win=${game.winner === null ? '-' : `p${game.winner}`} turns=${game.turnNumber}|${snapshot(game)}`); }
   text() { return this.lines.join('\n') + '\n'; }
+  /** The log so far, with the turn in progress (its moves so far) as its last line. Does not change the log. */
+  partial() { return [...this.lines, ...(this.turn ? [`${this.turn}|mv ${this.moves.join(' ')}`] : [])].join('\n') + '\n'; }
 }
 
 /** Play a whole game between two bots and return it with its compact log. `playGame` below does the playing, with all its limits; a stopped game has `winner: null`. */
@@ -106,8 +117,9 @@ export const POLICIES = ['random', 'passive'];
 
 /** A player for one seat: `move(game, trace)` returns a legal move. `id` is a PROFILES id or one of POLICIES. */
 export function makePlayer(id, seat, seed) {
-  if (PROFILES[id]) return makeBot(PROFILES[id], seat, seed);
-  if (!POLICIES.includes(id)) throw new Error(`Unknown bot "${id}". Use ${[...Object.keys(PROFILES), ...POLICIES].join(', ')}.`);
+  const profile = profileFor(id);                                         // a PROFILES id, or one with variants (`warlock.fixed`, see profileFor)
+  if (profile) return makeBot(profile, seat, seed);
+  if (!POLICIES.includes(id)) throw new Error(`Unknown bot "${id}". Use ${[...Object.keys(PROFILES), ...POLICIES].join(', ')} (variants: warlock.fixed, warlock.greedychain).`);
   let x = seed >>> 0, turn = -1, made = 0;
   const rng = () => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0) / 4294967296);
   return {
@@ -129,9 +141,17 @@ const PROGRESS = new Set(['draw', 'deploy', 'defeat', 'rescue', 'win']);
 const progressed = (s, events) => events.some((e) => PROGRESS.has(e.t) || (e.t === 'hit' && keyOf(e.id) === 'heart'));
 const position = (s) => JSON.stringify([s.players, s.turn, s.phase, s.used]);
 
+/** The dealt game a seed and a setup give: `setup.mode` picks the game mode (the original game if left out), `setup.deck` overrides the mode's deck, and the rest of the setup is laid out by `prepare`. */
+/** A game from a seed and an optional scenario. `setup.states` (studies/2026-12-04-endgames) starts from a given position instead of a deal: a list of full game states, seed N takes the Nth (cycling); every other setup key is then ignored. */
+export function gameFor(seed, setup = null) {
+  if (setup?.states?.length) { const g = JSON.parse(JSON.stringify(setup.states[(seed - 1) % setup.states.length])); g.events = []; return g; }
+  const game = newGame(seed, { mode: setup?.mode ?? undefined, deck: setup?.deck ?? undefined });
+  return setup ? prepare(game, setup) : game;
+}
+
 /**
  * A scenario for testing a card or a behaviour, applied to the dealt game before the first move:
- *   { deck: { key: count }, hand: { 0: ['shadow'] }, field: { 1: ['lantern', 'knight:spent'] }, chain: { 0: ['fireball'] }, discard: { 1: ['portal'] }, spentHeart: [1] }
+ *   { mode: 'warlock', deck: { key: count }, hand: { 0: ['shadow'] }, field: { 1: ['lantern', 'knight:spent'] }, chain: { 0: ['fireball'] }, discard: { 1: ['portal'] }, spentHeart: [1] }
  * Each listed card is one of that seat's own copies (so the deck must hold it), taken from its draw pile, or from its hand if all are dealt (the hand then
  * draws a card in its place). Asking for a card in the hand is met by a dealt copy if there is one; otherwise one dealt card that was not asked for goes
  * back under the pile, so the hand keeps its size. A field card is ready unless it says `:spent`; a Guardian placed this way guards nothing.
@@ -175,13 +195,12 @@ export function prepare(game, setup = {}) {
 export function playGame({ seed = 1, bots = ['knight', 'knight'], setup = null, limits = {}, gameId = null, versions = {}, views = false, emit = () => {}, onMove = () => {}, players: given = null, now = Date.now } = {}) {
   const L = { ...DEFAULT_LIMITS, ...limits }, id = gameId ?? `${bots[0]}-${bots[1]}-s${seed}`, t0 = now();
   const players = bots.map((b, seat) => given?.[seat] ?? makePlayer(b, seat, seed * 2 + seat));
-  let game = newGame(seed, setup?.deck ? { deck: setup.deck } : {});
-  if (setup) game = prepare(game, setup);
+  let game = gameFor(seed, setup);
   const out = (rec, seatView) => { emit(rec, 'observer'); if (views) for (const seat of [0, 1]) emit(seatView(seat), seat); };
   const seen = new Map(), recent = [];
   let actions = 0, turnActions = 0, turn = null, lastProgress = game.turnNumber, stop = null;
 
-  out({ k: 'game', schema: LOG_SCHEMA, gameId: id, seed, bots, setup, limits: L, versions: { bots: BOT_VERSION, deck: setup?.deck ?? DECK, ...versions }, initial: bare(game) },
+  out({ k: 'game', schema: LOG_SCHEMA, gameId: id, seed, bots, setup, limits: L, versions: { bots: BOT_VERSION, deck: setup?.deck ?? deckFor(setup?.mode), ...versions }, initial: bare(game) },
     (seat) => ({ k: 'game', schema: LOG_SCHEMA, gameId: id, seat, seed, bots, setup, versions: { bots: BOT_VERSION, ...versions }, initial: bare(viewFor(game, seat)) }));
   while (game.phase !== 'over') {
     if (game.turnNumber !== turn) {                              // a turn starts: the turn limits and the stall checks

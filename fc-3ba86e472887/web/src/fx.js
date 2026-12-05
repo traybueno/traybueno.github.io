@@ -8,9 +8,9 @@
  * ({ x, y, z, yaw, spin, scale, face, dim }); a card that is `held` at a pose goes there, and is handed back to its place when the hold is released.
  */
 import * as THREE from 'three';
-import { CARDS } from '../../src/index.js?v=f047784';
-import { SPRING } from './card.js?v=f047784';
-import { handSpot, deckSpot } from './layout.js?v=f047784';
+import { CARDS } from '../../src/index.js?v=dbb0a43';
+import { SPRING } from './card.js?v=dbb0a43';
+import { handSpot, deckSpot } from './layout.js?v=dbb0a43';
 
 const mix = (a, b, u) => { const o = { ...b }; for (const k of ['x', 'y', 'z', 'spin', 'scale', 'face']) o[k] = (a[k] ?? 0) + ((b[k] ?? 0) - (a[k] ?? 0)) * u; return o; };
 const moved = (a, b) => ['x', 'y', 'z', 'spin', 'face'].some((k) => Math.abs((a[k] ?? 0) - (b[k] ?? 0)) > 0.05) || !!a.dim !== !!b.dim;
@@ -308,7 +308,10 @@ export class Fx {
           }
           break;
         }
-        case 'release': t = this.unleash(view.players[e.p].chain.map((c) => c.id), live, t, (id) => spot(id)?.key); break;      // a card's key is null while it is hidden from this seat
+        case 'release': {
+          if (e.caster && sc.cards.has(e.caster)) { this.glow(e.caster, t); this.ring({ card: e.caster }, t, { grow: 0.18 }); }      // Warlock mode: the Warlock that casts it lights up as it turns
+          t = this.unleash(view.players[e.p].chain.map((c) => c.id), live, t, (id) => spot(id)?.key); break;      // a card's key is null while it is hidden from this seat
+        }      // a card's key is null while it is hidden from this seat
         case 'cast': {
           const takes = events.some((x) => x.t === 'kiss' || x.t === 'recall' || x.t === 'shift'), theirs = e.p !== viewer;
           const n = next.get(e.id), show = { ...SHOW(side(e.p)), x: takes ? -2.2 : 0 };     // a Kiss or a Shift leaves room beside it for the card it takes
@@ -321,7 +324,7 @@ export class Fx {
           if (theirs) this.at(t, () => sc.say?.(`Opponent casts ${CARDS[e.spell]?.name ?? 'a spell'}.`));
           break;
         }
-        case 'fireball': case 'shift': case 'rally': case 'kiss': case 'recall': case 'shadow': {
+        case 'fireball': case 'shift': case 'rally': case 'kiss': case 'recall': case 'shadow': case 'finders': {
           if (!caster) break;
           const r = caster.ready, a = { x: caster.show.x, y: 0.6, z: caster.show.z };
           if (e.t === 'fireball') {
@@ -349,6 +352,12 @@ export class Fx {
             const key = present(e.id, e.from, true);
             if (caster.took) this.unmake(caster.took, r + HOLD - 0.3, this.tint('shift'));
             if (key) this.at(r, () => sc.say?.(`${caster.p === viewer ? 'Your' : 'Their'} Shift returns ${CARDS[key].name} to ${e.from === viewer ? 'your' : 'their'} hand.`));
+          } else if (e.t === 'finders') {
+            // Warlock mode: the creature taken lights up, then crosses to its new side (the table puts it there), and a line says what was taken.
+            this.glow(e.id, r); this.ring({ card: e.id }, r, { grow: 0.2, dur: 0.5 });
+            const key = spot(e.id)?.key, mine = caster.p === viewer;
+            if (key) this.at(r, () => sc.say?.(`${mine ? 'Your' : 'Their'} Finders Keepers takes ${mine ? 'their' : 'your'} ${CARDS[key].name}.`));
+            caster.end = r + 0.5;
           } else if (e.t === 'shift') {
             // A Guardian is lifted off the card it guarded (which rings: it is no longer guarded), held up beside the Shift, and goes to its owner's hand.
             const owner = spot(e.id)?.owner;
@@ -383,11 +392,12 @@ export class Fx {
         case 'attack': {
           const a = live(e.id), tg = live(e.hit), dir = unit(a, tg), far = dist(a, tg) > 5, o = caster?.lead ?? 0;      // a Shadow Step's attack waits for its spell
           const atk = (prev.get(e.id) ?? next.get(e.id))?.owner === viewer, They = atk ? 'Your' : 'Their';
-          if (e.portal) this.at(o + 0.02, () => sc.say?.(`${They} Warp Portal sends the attack straight past the Guardians.`));
+          const closes = events.find((x) => x.t === 'defeat' && x.closes);      // Warlock mode (4 Dec 2026): the Portal opens once, and closes after this blow
+          if (e.portal) this.at(o + 0.02, () => sc.say?.(`${They} Warp Portal sends the attack straight past the Guardians${closes ? ', then closes' : ''}.`));
           else if (e.lit) this.at(o + 0.02, () => sc.say?.(`${They} Lantern Keeper lets a spent creature attack.`));
           if (e.lit) { const color = this.tint('lantern'); this.touch(e.id, o, 0.4, (c, u) => { c.bright = Math.sin(Math.PI * u); c.setVeil({ color, shape: 2, amount: 0.6 * Math.sin(Math.PI * u), alpha: 0.9 }); }); }   // a spent attacker the Lantern lets attack flares green
           if (e.portal) {
-            const pid = view.players[next.get(e.id)?.owner ?? prev.get(e.id)?.owner]?.field.find((c) => c.key === 'portal')?.id;
+            const pid = closes?.id ?? view.players[next.get(e.id)?.owner ?? prev.get(e.id)?.owner]?.field.find((c) => c.key === 'portal')?.id;
             this.at(o + 0.02, () => { const A = sc.cards.get(e.id), T = sc.cards.get(e.hit); if (A && T) { const a2 = A.root.position, t2 = T.root.position, purple = this.tint('portal'); sc.overlay.pixel?.('bolt', a2.x, a2.z, { x2: t2.x, z2: t2.z, y: 1, dur: 0.24, color: purple }); this.at(0.14, () => sc.overlay.pixel?.('pring', t2.x, t2.z, { r: 2.2, dur: 0.4, color: purple })); } });      // a jagged charge of Portal-purple pixels runs from the attacker straight through to its target
             if (pid) { this.glow(pid, o); this.ring({ card: pid }, o); }
             const owner = spot(e.hit)?.owner, color = this.tint('portal');           // the Guardians on the card hit are passed straight through: they go see-through for a beat
@@ -437,6 +447,12 @@ export class Fx {
           break;
         }
         case 'defeat': {                                         // by a Fireball: the card flies to its pile when the blow lands
+          if (e.closes) {                                        // a Warp Portal that has let its one blow through: it swirls shut and goes to its pile just after the blow
+            const at = (blow ?? 0.2) + 0.12, p0 = live(e.id), color = this.tint('portal');
+            if (p0) this.at(at, () => sc.overlay.pixel?.('burst', p0.x, p0.z, { y: 0.6, n: 18, speed: 45, grav: -20, color, color2: '#1b1428', dur: 0.7, big: 0 }));
+            this.sound('death', at + 0.04, p0, { gain: 0.7 }); this.shatter(e.id, at, p0, 'portal'); this.fly(e.id, p0, next.get(e.id) ?? p0, at, { lift: 1.0, half: 0.1 });
+            break;
+          }
           if (blow !== null && caster && !events.some((x) => x.t === 'attack' && x.hit === e.id)) {
             this.sound('death', blow + 0.04, live(e.id)); this.fly(e.id, live(e.id), next.get(e.id) ?? live(e.id), blow, { lift: 1.0, half: 0.1 });
             if (events.some((x) => x.t === 'fireball' && x.hit === e.id)) this.burn(e.id, blow); else this.shatter(e.id, blow, live(e.id), spot(e.id)?.key);
@@ -461,9 +477,9 @@ export class Fx {
         case 'reguard': if (e.to) { this.glow(e.to, 0.32); this.ring({ card: e.to }, 0.32, { grow: 0.14 }); } break;
         case 'ready': this.glow(e.id, 0.05); this.ring({ card: e.id }, 0.05, { grow: 0.1 }); break;      // simple-tokyo: a spent creature readies itself
         case 'recover': {
-          if (e.free) this.at(0.05, () => sc.say?.(`Heaven’s Resolve stands ${e.p === viewer ? 'your' : 'their'} creatures back up.`));
+          if (e.free || e.all) this.at(0.05, () => sc.say?.(`Heaven’s Resolve stands ${e.p === viewer ? 'your' : 'their'} creatures back up.`));
           const stood = [...prev.values()].filter((c) => c.owner === e.p && c.dim && next.get(c.id) && !next.get(c.id).dim);
-          if (e.free) { const gap = Math.min(0.1, 0.6 / Math.max(1, stood.length - 1)); stood.forEach((c, i) => this.bless(c.id, 0.05 + i * gap, next.get(c.id), { i })); }      // free, by a Heaven's Resolve: its light falls on each one that stands (lifted at its new, upright place: lifting it where it lay turned it back sideways and then up again)
+          if (e.free || e.all) { const gap = Math.min(0.1, 0.6 / Math.max(1, stood.length - 1)); stood.forEach((c, i) => this.bless(c.id, 0.05 + i * gap, next.get(c.id), { i })); }      // free, by a Heaven's Resolve: its light falls on each one that stands (lifted at its new, upright place: lifting it where it lay turned it back sideways and then up again)
           else stood.forEach((c, i) => { this.glow(c.id, 0.05 + i * 0.05); this.ring({ card: c.id }, 0.05 + i * 0.05, { grow: 0.1 }); });
           break;
         }

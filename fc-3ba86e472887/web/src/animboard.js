@@ -4,10 +4,10 @@
  * Nothing here decides a rule: a step only says which of the legal moves to make.
  *
  *   build(scenario)  the position, as a game state (seat 0 is the viewer; some scenarios are the opponent's turn)
- *   SCENARIOS        [{ id, group, name, setup, after, turn, steps }]
+ *   SCENARIOS        [{ id, group, name, mode?, setup, after, turn, steps }]
  */
-import { newGame, legalMoves, apply } from '../../src/index.js?v=f047784';
-import { prepare } from './match.js?v=f047784';
+import { newGame, legalMoves, apply } from '../../src/index.js?v=dbb0a43';
+import { prepare } from './match.js?v=dbb0a43';
 
 export const SEED = 5;
 
@@ -53,6 +53,8 @@ export const SCENARIOS = [
   // the Heart falls: no Lantern Keeper on that side, which would light the spent Heart (19 Nov 2026)
   { id: 'win', group: 'Combat', name: 'The Heart falls (win)', after: bare, setup: { ...OPEN, field: { 0: OPEN.field[0], 1: ['knight', 'knight'] }, spentHeart: [1] }, steps: [move('attack', (m, g) => key(g, m.targetId) === 'heart')] },
   { id: 'portal', group: 'Combat', name: 'Attack through a Warp Portal', setup: { ...OPEN, field: { 0: ['knight', 'portal'], 1: ['knight', 'lantern'] } }, steps: [doing('attack', (e) => e.t === 'attack' && e.portal), maybe(move('decline'))] },
+  // the Warlock mode's Portal (4 Dec 2026): one Shadow Step past the Guardians, then it closes and goes to the discard pile
+  { id: 'portal-once', group: 'Combat', name: 'Warp Portal opens once (Warlock mode)', mode: 'warlock', setup: { field: { 0: ['warlock', 'knight', 'knight', 'portal'], 1: ['knight', 'lantern'] }, chain: { 0: ['shadow', 'encore'] } }, steps: [move('release'), doing('shadow', (e) => e.t === 'attack' && e.portal && /heart/.test(e.hit))] },
   // ---- devices: the moments a Warp Portal, a Lantern Keeper and a Heaven's Resolve touch several cards ----
   { id: 'device-portal', group: 'Devices', name: 'Warp Portal comes in', after: guarded(1), setup: { field: { 0: ['knight', 'knight'], 1: ['knight', 'knight', 'guardian'] }, hand: { 0: ['portal'] } }, steps: [move('deploy', (m, g) => key(g, m.cardId) === 'portal')] },
   { id: 'device-portal-opp', group: 'Devices', name: 'Their Warp Portal comes in', turn: 1, after: guarded(0), setup: { field: { 0: ['knight', 'knight', 'guardian'], 1: ['knight'] }, hand: { 1: ['portal'] } }, steps: [move('deploy', (m, g) => key(g, m.cardId) === 'portal')] },
@@ -82,7 +84,7 @@ export const SCENARIOS = [
 
 /** The scenario's position: a dealt game with its cards set out, some tweaks, and whose turn it is. */
 export function build(sc) {
-  let g = prepare(newGame(SEED), sc.setup ?? {});
+  let g = prepare(newGame(SEED, sc.mode ? { mode: sc.mode } : undefined), sc.setup ?? {});      // `mode`: a scenario of another game mode (the Warlock mode's Portal)
   if (sc.turn !== undefined) g.turn = sc.turn;
   if (sc.after) g = sc.after(g) ?? g;
   g.events = [];

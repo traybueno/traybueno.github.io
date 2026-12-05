@@ -5,9 +5,9 @@
  * the result shown when the game is over. Plain DOM over the canvas.
  */
 
-import { createRefCard } from './refcard.js?v=f047784';
-import { screenFrame, chainBackdrop, cardFan, ornament } from './title.js?v=f047784';
-import { enterGame, leaveGame } from './phone.js?v=f047784';
+import { createRefCard } from './refcard.js?v=dbb0a43';
+import { screenFrame, chainBackdrop, cardFan, ornament } from './title.js?v=dbb0a43';
+import { enterGame, leaveGame } from './phone.js?v=dbb0a43';
 
 /** `faceOf(key)` is the finished face of a card (the canvas the table's card is textured from), so the preview shows the same words. */
 export function createUI({ faceOf, onButton, onCoverDone, onMenu }) {
@@ -232,7 +232,7 @@ export function createUI({ faceOf, onButton, onCoverDone, onMenu }) {
     /** The History tab button, shown in Bot vs Bot only. */
     historyButton(onClick) { tab.hidden = false; tab.onclick = onClick; },
     /** The list of past bot games: `entries` are `{ title, sub, log, file }`, newest first. */
-    history(entries, { onClear }) {
+    history(entries, { onClear, heading = 'Bot games', empty = 'No bot games yet' }) {
       const close = button('sm', 'Close'), clear = button('sm', 'Clear all'), items = el('div', 'items'), row = el('div', 'row');
       close.addEventListener('click', () => { hist.hidden = true; }); clear.addEventListener('click', () => { onClear(); hist.hidden = true; });
       row.append(copyButton('Copy all', () => entries.map((e) => e.log).join('\n')), clear, close);
@@ -240,13 +240,14 @@ export function createUI({ faceOf, onButton, onCoverDone, onMenu }) {
         const item = el('div', 'item'), what = el('div'), acts = el('div', 'row'), d = button('sm', 'Download'); d.addEventListener('click', () => download(e.file, e.log));
         what.append(e.title, el('div', 'sub', e.sub)); acts.append(copyButton('Copy', () => e.log), d); item.append(what, acts); items.append(item);
       }
-      if (!entries.length) items.append(el('div', 'k', 'No bot games yet'));
-      hist.replaceChildren(el('div', 'k', 'Bot games'), row, items); hist.hidden = false;
+      if (!entries.length) items.append(el('div', 'k', empty));
+      hist.replaceChildren(el('div', 'k', heading), row, items); hist.hidden = false;
     },
-    /** The game is over: the result, and Title / Play again. */
-    won(text, { onAgain, onTitle }) {
+    /** The game is over: the result, and Title / Play again. With `log` and `file`, the game's log can be copied or downloaded from here too. */
+    won(text, { onAgain, onTitle, log = null, file = null }) {
       const row = el('div', 'row'), again = button('go', 'Play again', null, true), title = button('', 'Title', null, true);
       again.addEventListener('click', () => onAgain()); title.addEventListener('click', () => onTitle()); row.append(title, again);
+      if (log) { const d = button('sm', 'Download log'); d.addEventListener('click', () => download(file, log)); row.append(copyButton('Copy log', () => log), d); }
       over.replaceChildren(el('div', 'who', text), row); over.hidden = false;
     },
     clearWin() { over.hidden = true; delete over.dataset.watch; },
