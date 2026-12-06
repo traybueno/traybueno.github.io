@@ -4,7 +4,7 @@
  * never look like geometry. They fade in over a moment while settling a few pixels inward; the one under the pointer turns white and lengthens slightly.
  */
 import * as THREE from 'three';
-import { CARD_W, CARD_H } from './layout.js?v=dbb0a43';
+import { CARD_W, CARD_H } from './layout.js?v=2fb88f2';
 
 const ARM = 11, ARM_FOCUS = 15, GAP = 3, GAP_FROM = 9, FADE_IN = 0.11, FADE_OUT = 0.09;
 const COLOR = { idle: '#efe7c6', idleRgb: [239, 231, 198], focus: '#ffffff' };
@@ -132,7 +132,7 @@ export class Overlay {
     const sc = this.scene, out = [];
     for (const [dev, d] of sc.idle ?? []) {
       const up = sc.lifted?.has(dev) ? 1.6 : 1, on = (kind, card, i = 0) => { const w = Math.min(1, d.w * sc.idleOf(dev, card) * (card === dev || card === sc.hover?.id ? up : 1)); if (w > 0.01) out.push({ idle: kind, card, w, color: d.color, i, dev }); };
-      if (d.key === 'angel') { on('heart', d.ids[0]); continue; }
+      if (d.key === 'angel' || d.key === 'magicangel') { if (d.heart) on('heart', d.ids[0]); else d.ids.forEach((id, i) => on('lit', id, i)); continue; }      // Warlock V2: the Angel's creatures get a thin flickering edge (as a Keeper's lit cards do), in white
       on(d.key, dev);
       d.ids.forEach((id, i) => on({ portal: 'thin', lantern: 'lit', resolve: 'mote' }[d.key], id, i));
     }

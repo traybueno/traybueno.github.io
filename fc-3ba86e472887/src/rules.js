@@ -9,27 +9,45 @@
  * Phases: 'play' (the turn), 'chain' (a released Chain is resolving: the head spell needs a target or a skip), 'bonus' (a second attack, optional), 'over'.
  * Every move is complete: `{ type, id, ... }` with its own target. `legalMoves(state)` lists them, `apply(state, move)` returns a new state and never mutates.
  * Links between cards: a Guardian holds `guards`, the id of the card it guards; a Guardian in play always guards a card (one whose card leaves play goes back to its
- * owner's hand). A creature that is spent holds `spent: true`, and so does a Heart that has taken its first blow (a Heart never readies again) and every device (devices
+ * owner's hand). A creature that is spent holds `spent: true`, and so does a Heart that has taken its first blow (a Heart never readies again, except by a Rally in Warlock V2) and every device (devices
  * enter spent and never ready, so any hit defeats them). Nothing else is stored on a card.
  * The end of the piles, per player: the draw that empties a player's own pile discards that player's Guardians, and while their pile is empty they can bring no Guardian into play.
  */
-import { CARDS, CHAIN_MAX, HAND_SIZE, cardsFor } from './cards.js?v=dbb0a43';
-import { drawCards } from './state.js?v=dbb0a43';
+import { CARDS, CHAIN_MAX, HAND_SIZE, cardsFor, handLimitFor, isWarlockMode } from './cards.js?v=2fb88f2';
+import { drawCards } from './state.js?v=2fb88f2';
 
 /** The cards a Guardian may guard. */
-const GUARDABLE = ['heart', 'knight', 'maniac', 'angel', 'lantern', 'portal', 'resolve', 'warlock'];
+const GUARDABLE = ['heart', 'knight', 'maniac', 'angel', 'lantern', 'portal', 'resolve', 'warlock', 'jailer', 'summoned'];
 /**
  * Warlock mode, "Doers and Protectors" (4 Dec 2026, studies/2026-12-04-elegance/REDESIGN.md): Guardians, Angels and Lantern Keepers protect,
  * and a card that protects is never guarded. (The original game keeps its two narrower rules: a Guardian is never guarded, a Keeper never lights a Keeper.)
  */
-export const PROTECTORS = ['guardian', 'angel', 'lantern'];
-const protects = (s, c) => s.settings?.mode === 'warlock' && PROTECTORS.includes(c.key);
+export const PROTECTORS = ['guardian', 'angel', 'lantern', 'magicangel'];      // the Magic Angel: Warlock V2 only (6 Dec 2026)
+const protects = (s, c) => warlockMode(s) && PROTECTORS.includes(c.key);
 /**
  * The Warlock mode (3 Dec 2026, studies/2026-12-03-the-chain-has-a-body): the original game with one more creature. Each player starts with a Warlock in hand;
  * only a ready Warlock of yours releases your Chain, and it turns spent as the release begins; Recover readies Warlocks too. Its deck adds Encore and
  * Finders Keepers (src/cards.js `deckFor`). Everything else is the original game, so every difference below is behind `warlockMode`.
  */
-export const warlockMode = (s) => s.settings?.mode === 'warlock';
+export const warlockMode = (s) => isWarlockMode(s.settings?.mode);
+/**
+ * Warlock V2 (5 Dec 2026, step 1 of studies/2026-12-05-playtest-notes/HOOKS.md): the Warlock mode with no instants (Witch's Kiss and Rally are spells, wound and cast
+ * by the Warlock), no Knight pairs (only a Maniac attacks twice), and two new Knights: the Jailer (a creature it hits can't be readied while the Jailer is in play) and
+ * the Summoned Knight (it can be wound like a spell; cast, it enters play and may attack). Every difference from the Warlock mode is behind `v2`.
+ */
+export const v2 = (s) => s.settings?.mode === 'warlock2';
+/** A card's type as the game's mode prints it (Warlock V2 prints Kiss and Rally as spells). */
+const kindIn = (s, c) => cardsFor(s.settings?.mode)[c.key].kind;
+/** Warlock V2 (6 Dec 2026, designer): the most cards a hand may hold when its owner's turn ends (`handLimitFor`), or null for no limit. */
+export const handLimit = (s) => handLimitFor(s.settings?.mode);
+/** Can `c` be wound into a Chain? A spell (Warlock V2 prints the Summoned Knight as one: 6 Dec 2026, it is only ever wound); and in Warlock V2 a creature that says so. */
+const windable = (s, c) => kindIn(s, c) === 'spell' || (v2(s) && !!CARDS[c.key].winds);
+/** Warlock V2: is `c` held by a Jailer? It is while a Jailer that hit it is in play, on either side (`boundBy`, the ids of the Jailers that hit it). */
+export const isBound = (s, c) => v2(s) && (c.boundBy ?? []).some((id) => s.players.some((q) => q.field.some((x) => x.id === id)));
+/** Warlock V2 step 2 (6 Dec 2026): the Angel that makes an attack on `seat`'s creatures an exchange ("An enemy creature that spends one of your creatures is defeated"), or undefined. */
+export const avenger = (s, seat) => (v2(s) ? s.players[seat].field.find((c) => c.key === 'angel') : undefined);
+/** Warlock V2 step 2: does `seat` have a Magic Angel in play ("Enemy spells can’t hit your Heart"), ready or spent? */
+export const hasMagicAngel = (s, seat) => v2(s) && s.players[seat].field.some((c) => c.key === 'magicangel');
 /** Is `c` an instant creature in this game's mode (deployed without the Field action)? The Lantern Keeper; the Maniac too, except in the Warlock mode (round 2, 4 Dec 2026, studies/2026-12-04-warlock-proving/ROUND-2.md). */
 const instantCreature = (s, c) => !!cardsFor(s.settings?.mode)[c.key]?.instant;
 /** The Warlock that would cast a release now: the player's first ready Warlock, or undefined. */
@@ -87,7 +105,7 @@ export const hasResolve = (s, seat) => s.players[seat].field.some((c) => c.key =
 /** Can `c` attack now? A ready attacker can. A Maniac can while spent too ("Attacks twice, even while spent", 19 Nov 2026), and so can a spent Knight while a Lantern Keeper of its owner shelters it (it attacks as if ready, and stays spent). */
 export const canStrike = (s, c) => canAttack(c) && (ready(c) || c.key === 'maniac' || (!warlockMode(s) && lit(s, c)));      // Warlock mode: the Keeper only guards (only "even while/if spent" text lets a spent attacker act)
 /** Knight pair: does this Knight's owner have another Knight in play (ready or spent)? Enemy Knights and Maniacs don't count, and the other Knight takes no action. */
-export const isBacked = (s, c) => c.key === 'knight' && s.players[c.owner].field.some((k) => k.key === 'knight' && k.id !== c.id);
+export const isBacked = (s, c) => !v2(s) && c.key === 'knight' && s.players[c.owner].field.some((k) => k.key === 'knight' && k.id !== c.id);      // Warlock V2: no Knight pairs
 /** Does this creature attack a second time after its first attack? A Maniac always; a Knight while its owner has another Knight. Never a third. */
 const attacksTwice = (s, c) => c.key === 'maniac' || isBacked(s, c);
 /** The cards a Guardian of `seat` could guard (not itself, not another Guardian), except `except`. */
@@ -96,24 +114,62 @@ const guardable = (s, seat, except) => inPlay(s, seat).filter((c) => GUARDABLE.i
 export const canAttack = (c) => CARDS[c.key].attacks === true;
 /** What a creature of `seat` can attack: any unguarded enemy card, or every enemy card with a Warp Portal; never a Warp Portal, except in the Warlock mode (4 Dec 2026, studies/2026-12-04-portal: "Only spells can hit this" is gone there). */
 /** Does `seat`'s Warp Portal open guarded cards to this attack? Always, in the original game. In the Warlock mode (round 1, 4 Dec 2026, studies/2026-12-04-warlock-proving) only to an attack a Shadow Step makes (`viaShadow`), and to the second attack that follows it. */
-const portalOpens = (s, seat, viaShadow) => hasPortal(s, seat) && (viaShadow || !warlockMode(s));
-export const attackTargets = (s, seat, viaShadow = false) => inPlay(s, 1 - seat).filter((t) => (!isGuarded(s, t) || portalOpens(s, seat, viaShadow)) && (t.key !== 'portal' || warlockMode(s)));
-const throughPortal = (s, seat, t, viaShadow = false) => t.owner !== seat && isGuarded(s, t) && portalOpens(s, seat, viaShadow);
+// Warlock V2 step 2 (6 Dec 2026): "Attacks can hit guarded cards, but not a Heart." A Portal of either player's opens every guarded card but a Heart to every attack, both players', and stays.
+const portalOpens = (s, seat, viaShadow, t) => (v2(s) ? t.key !== 'heart' && (hasPortal(s, 0) || hasPortal(s, 1)) : hasPortal(s, seat) && (viaShadow || !warlockMode(s)));
+export const attackTargets = (s, seat, viaShadow = false) => inPlay(s, 1 - seat).filter((t) => (!isGuarded(s, t) || portalOpens(s, seat, viaShadow, t)) && (t.key !== 'portal' || warlockMode(s)));
+const throughPortal = (s, seat, t, viaShadow = false) => t.owner !== seat && isGuarded(s, t) && portalOpens(s, seat, viaShadow, t);
 /** The Angel that would take an attack on `seat`'s Heart, or undefined. A spent Angel protects too (since 19 Nov 2026, spent audit; until then only a ready one did). */
 /** Is this card's standing effect in force right now? A Warp Portal and a Heaven's Resolve always are; so are a Lantern Keeper and an Angel, ready or spent (since 19 Nov 2026; until then only while ready). Any other card has none. (A pure query for a front end to mark them.) */
-export const inForce = (s, c) => ['portal', 'resolve', 'lantern', 'angel'].includes(c.key);
-export const protector = (s, seat) => s.players[seat].field.find((c) => c.key === 'angel');
+export const inForce = (s, c) => ['portal', 'resolve', 'lantern', 'angel', 'magicangel'].includes(c.key);
+export const protector = (s, seat) => (v2(s) ? undefined : s.players[seat].field.find((c) => c.key === 'angel'));      // Warlock V2 step 2: the Angel no longer takes an attack on the Heart (see `avenger`)
 /** The cards this card's standing effect is acting on right now, as ids (empty when it is not in force or touches nothing): a Warp Portal the enemy Guardians it lets attacks pass; a Heaven's Resolve all its owner's creatures (the ones its free Recover stands, 19 Nov 2026; until then its owner's attackers); a Lantern Keeper the spent cards it lights (creatures, devices, a spent Heart); the protecting Angel its owner's Heart. A pure query for a front end to tie a card to what it affects. */
 export const affects = (s, c) => {
   const own = s.players[c.owner], foe = s.players[1 - c.owner];
+  if (c.key === 'portal' && v2(s)) return [...own.field, ...foe.field].filter((g) => g.key === 'guardian' && locate(s, g.guards)?.card.key !== 'heart').map((g) => g.id);      // Warlock V2: the Guardians it passes, both players', every one but a Heart's
   if (c.key === 'portal') return foe.field.filter((g) => g.key === 'guardian').map((g) => g.id);
+  if (c.key === 'magicangel') return own.hearts[0] ? [own.hearts[0].id] : [];
+  if (c.key === 'angel' && v2(s)) return avenger(s, c.owner)?.id === c.id ? own.field.filter((g) => isCreature(g) && !g.spent).map((g) => g.id) : [];      // Warlock V2: the creatures an attack on would be an exchange
   if (c.key === 'resolve') return own.field.filter(isCreature).map((g) => g.id);
   if (c.key === 'lantern') return inPlay(s, c.owner).filter((g) => g.id !== c.id && lit(s, g)).map((g) => g.id);      // spent creatures, devices and a spent Heart
   if (c.key === 'angel') return protector(s, c.owner)?.id === c.id && own.hearts[0] ? [own.hearts[0].id] : [];
   return [];
 };
-/** What a Fireball can pick: any unguarded card that is not a Heart, either player's. */
-const fireballTargets = (s) => everything(s).filter((t) => !isGuarded(s, t) && (t.key !== 'heart' || (warlockMode(s) && t.spent)));      // Warlock mode (round 4): a spent Heart too
+/**
+ * The release preview (5 Dec 2026, studies/2026-12-05-playtest-notes/PLAYTEST.md fix A): what releasing `seat`'s Chain now would surely cost `seat`'s own side, before any
+ * choice. A pure query; no rule reads it. `caster`: the Warlock that would turn spent (Warlock modes), or null. `hits`: the cards of `seat`'s that its Behind Yous would hit,
+ * in Chain order, on the board as it stands (each `{ id, by, defeats }`: `by` the Behind You, `defeats` true when that hit defeats the card). The other spells take targets the
+ * player picks, so they cost nothing by themselves; what they change before a Behind You is reached is not foreseen.
+ */
+export function releaseCost(s, seat) {
+  const g = JSON.parse(JSON.stringify(s)); g.events = [];
+  const p = g.players[seat], hits = [], w = warlockMode(g) ? caster(g, seat) : null;
+  if (!p.chain.length) return { caster: null, hits };
+  if (w) w.spent = true;                                                  // the caster turns spent as the release begins (a Behind You can then defeat it)
+  for (const c of [...p.chain]) {
+    if (c.key !== 'behind') continue;
+    for (const t of behindTargets(g)) { const mine = t.owner === seat; const defeats = !!t.spent; hit(g, t); if (mine) hits.push({ id: t.id, by: c.id, defeats }); }
+  }
+  return { caster: w?.id ?? null, hits };
+}
+/**
+ * Check (5 Dec 2026, the same fix): what could finish `seat`'s Heart on the enemy's next turn, by the roads open now. Only a spent Heart that nothing guards can be finished
+ * in one blow, so otherwise this is empty. Each entry `{ id, how }`: a Fireball wound in the enemy's Chain (`how: 'fireball'`, Warlock modes, where a Fireball can hit a spent
+ * Heart), an enemy attacker in play that could attack it (`'attack'`; a spent one only if it attacks even while spent), or a Shadow Step wound in the enemy's Chain while they
+ * have an attacker in play (`'shadow'`). A pure query for a front end to mark the Heart; it does not look at the enemy's hand, which is hidden.
+ */
+export function heartThreats(s, seat) {
+  const h = s.players[seat].hearts[0], foe = s.players[1 - seat];
+  if (!h?.spent || isGuarded(s, h)) return [];
+  const out = [];
+  for (const c of foe.chain) {
+    if (c.key === 'fireball' && warlockMode(s) && !hasMagicAngel(s, seat)) out.push({ id: c.id, how: 'fireball' });      // (Warlock V2: a Magic Angel wards it)
+    if (c.key === 'shadow' && foe.field.some(canAttack)) out.push({ id: c.id, how: 'shadow' });
+  }
+  for (const c of foe.field) if (canAttack(c) && (!c.spent || c.key === 'maniac') && !isBound(s, c)) out.push({ id: c.id, how: 'attack' });
+  return out;
+}
+/** What a Fireball cast by `seat` can pick: any unguarded card that is not a Heart, either player's. Warlock mode (round 4): a spent Heart too, except (Warlock V2 step 2) an enemy Heart a Magic Angel wards. */
+const fireballTargets = (s, seat) => everything(s).filter((t) => !isGuarded(s, t) && (t.key !== 'heart' || (warlockMode(s) && t.spent && (t.owner === seat || !hasMagicAngel(s, t.owner)))));
 /** What Behind You hits: every creature of either player that is not guarded, the caster's own too, taken as a snapshot before anything is hit. A Guardian is never guarded, so every Guardian is included. Hearts and devices are not creatures. (Enemy creatures only for part of 18 Nov 2026; both sides again since, so a second copy in the same Chain wipes the caster's open creatures too.) */
 const behindTargets = (s) => everything(s).filter((c) => isCreature(c) && !isGuarded(s, c));
 /** What Recover stands: without a Heaven's Resolve only Knights and Maniacs (18 Nov 2026: Guardians, Angels and Lantern Keepers then ready only through Rally); with a Resolve of the player's own, every creature of theirs (19 Nov 2026). Devices and Hearts never ready. */
@@ -121,8 +177,8 @@ const recovers = (s, p) => (hasResolve(s, p.idx) ? isCreature : warlockMode(s) ?
 /** Recover needs at least one spent card of the player's that it would stand. */
 /** Is this player's Recover free (no Field action)? With a Heaven's Resolve in the original game; never in the Warlock mode, where the Resolve only widens what Recover readies (4 Dec 2026). */
 const freeRecover = (s, seat) => hasResolve(s, seat) && !warlockMode(s);
-const canRecover = (s, p) => { const stands = recovers(s, p); return p.field.some((c) => stands(c) && c.spent); };
-const rallyTargets = (s, seat) => s.players[seat].field.filter((c) => isCreature(c) && c.spent);
+const canRecover = (s, p) => { const stands = recovers(s, p); return p.field.some((c) => stands(c) && c.spent && !isBound(s, c)); };      // Warlock V2: a creature a Jailer holds is never readied
+const rallyTargets = (s, seat) => [...(v2(s) ? s.players[seat].hearts.filter((h) => h.spent) : []), ...s.players[seat].field.filter((c) => isCreature(c) && c.spent && !isBound(s, c))];      // Warlock V2 (6 Dec 2026 playtest): a Rally can ready your spent Heart too
 const bonusTargets = (s, b) => { const c = locate(s, b.cardId)?.card; return c ? attackTargets(s, c.owner, !!b.free) : []; };
 
 // ---- setup -------------------------------------------------------------------------------------------------------------------------------
@@ -178,14 +234,26 @@ function kissMoves(s, p) {
   for (const c of s.players[1 - p.idx].chain) out.push({ type: 'kiss', id: `kiss:${c.id}`, targetId: c.id });      // the enemy's Chain only (it is never the one resolving)
   return out;
 }
-/** The targets of one spell, as moves named for the spell; a hand cast and a Chain spell share them. */
-function spellMoves(s, p, key) {
-  if (key === 'fireball') return fireballTargets(s).map((t) => ({ type: 'fireball', id: `fireball:${t.id}`, targetId: t.id }));
+/**
+ * Warlock V2: the Summoned Knight cast from a Chain. Cast at the head of a release (`head`), it enters play, and may attack an enemy card it could attack with
+ * the Field action, without using the Field action (`enter: true`, with or without `targetId`). Cast again by an Encore, the Summoned Knight of the player's in play
+ * (the first, if more) attacks again (`enter: false`): a ready one attacks, a spent one can't.
+ */
+function summonedMoves(s, p, head) {
+  const targets = attackTargets(s, p.idx);
+  if (head) return [{ type: 'summoned', id: 'summoned:enter', enter: true }, ...targets.map((t) => ({ type: 'summoned', id: `summoned:${t.id}`, targetId: t.id, enter: true }))];
+  const k = p.field.find((c) => c.key === 'summoned' && !c.spent);
+  return k ? targets.map((t) => ({ type: 'summoned', id: `summoned:again:${t.id}`, attackerId: k.id, targetId: t.id, enter: false })) : [];
+}
+/** The targets of one spell, as moves named for the spell; a hand cast and a Chain spell share them. `head`: the spell is the head of a release (not an Encore's recast). */
+function spellMoves(s, p, key, head = false) {
+  if (key === 'summoned') return summonedMoves(s, p, head);
+  if (key === 'fireball') return fireballTargets(s, p.idx).map((t) => ({ type: 'fireball', id: `fireball:${t.id}`, targetId: t.id }));
   if (key === 'behind') return behindTargets(s).length ? [{ type: 'behind', id: 'behind' }] : [];       // it names no target: it hits every unguarded creature, both players'
   if (key === 'kiss') return kissMoves(s, p);
   if (key === 'shift') return shiftMoves(s, p);
   if (key === 'shadow') return shadowMoves(s, p);
-  if (key === 'encore') { const q = s.castList ?? [], i = s.echo ?? 0; return i < q.length ? spellMoves(s, p, q[i]) : []; }      // Warlock mode (round 4): every spell this release has cast before it, again, one at a time (first in the release, or after only skips, nothing)
+  if (key === 'encore') { const q = s.castList ?? [], i = s.echo ?? 0; return i < q.length ? spellMoves(s, p, q[i], false) : []; }      // Warlock mode (round 4): every spell this release has cast before it, again, one at a time (first in the release, or after only skips, nothing)
   if (key === 'finders') return p.chain[0]?.slot === 2 ? s.players[1 - p.idx].field.filter((c) => isCreature(c) && c.key !== 'guardian' && c.key !== 'warlock' && !isGuarded(s, c)).map((t) => ({ type: 'finders', id: `finders:${t.id}`, targetId: t.id })) : [];      // Warlock mode (5 Dec 2026): only from slot III, whatever happened to the slots above it
   if (key === 'rally') return rallyTargets(s, p.idx).map((t) => ({ type: 'rally', id: `rally:${t.id}`, targetId: t.id }));
   return [];
@@ -196,7 +264,7 @@ function fieldMoves(s, p) {
   const instantCreatures = () => p.hand.filter((c) => instantCreature(s, c)).map((c) => ({ type: 'deploy', id: `deploy:${c.id}`, cardId: c.id, dest: 'open' }));
   if (s.used.field) { if (canRecover(s, p) && freeRecover(s, p.idx)) moves.push({ type: 'recover', id: 'recover' }); moves.push(...instantCreatures()); return moves; }       // with a Heaven's Resolve, Recover is still open after the Field action is used; an instant creature is deployed without it
   for (const c of p.hand) {
-    if (kindOf(c) !== 'creature' && kindOf(c) !== 'device') continue;
+    if (kindIn(s, c) !== 'creature' && kindIn(s, c) !== 'device') continue;      // as the mode prints it: Warlock V2's Summoned Knight is a spell, so it is never deployed from the hand
     if (c.key === 'guardian' && outOfCards(s, p.idx) && !warlockMode(s)) continue;       // with your pile empty, you have no Guardians (Warlock mode: nothing of yours is guarded instead)
     if (c.key === 'guardian') for (const t of guardable(s, p.idx)) moves.push({ type: 'deploy', id: `deploy:${c.id}:${t.id}`, cardId: c.id, dest: 'guard', targetId: t.id });
     else moves.push({ type: 'deploy', id: `deploy:${c.id}`, cardId: c.id, dest: 'open' });
@@ -216,14 +284,14 @@ function guardMoves(s, p) {
 /** The instants in the hand, cast for free (a cast is complete with its target, and names the spell it casts). */
 function instantMoves(s, p) {
   const moves = [];
-  for (const c of p.hand) if (INSTANTS.includes(c.key)) for (const m of spellMoves(s, p, c.key)) moves.push({ ...m, type: 'cast', spell: c.key, cardId: c.id, id: `cast:${c.id}:${m.id}` });
+  for (const c of p.hand) if (kindIn(s, c) === 'instant') for (const m of spellMoves(s, p, c.key)) moves.push({ ...m, type: 'cast', spell: c.key, cardId: c.id, id: `cast:${c.id}:${m.id}` });
   return moves;
 }
 /** The Chain action: Wind one spell (Fireball, Shift, Behind You or Shadow Step) into the next free slot, or Release the Chain. */
 function chainMoves(s, p) {
   const moves = [];
   if (s.used.chain) return moves;
-  for (const c of p.hand) if (kindOf(c) === 'spell' && p.chain.length < CHAIN_MAX) moves.push(...windMoves(s, p, c));
+  for (const c of p.hand) if (windable(s, c) && p.chain.length < CHAIN_MAX) moves.push(...windMoves(s, p, c));
   if (p.chain.length && (!warlockMode(s) || caster(s, p.idx))) moves.push({ type: 'release', id: 'release' });      // Warlock mode: only with a ready Warlock
   return moves;
 }
@@ -231,7 +299,8 @@ function chainMoves(s, p) {
 export function legalMoves(s) {
   if (s.phase === 'over') return [];
   const p = s.players[s.turn];
-  if (s.phase === 'chain') return [...spellMoves(s, p, p.chain[0].key), { type: 'skip', id: 'skip' }, ...instantMoves(s, p), ...fieldMoves(s, p), ...guardMoves(s, p)];       // the head spell (the owner may always skip it), an instant, the unused Field action or a Guardian move between spells
+  if (s.phase === 'discard') return p.hand.map((c) => ({ type: 'discard', id: `discard:${c.id}`, cardId: c.id }));      // Warlock V2: the turn is ending over the hand limit; any card in the hand, one at a time
+  if (s.phase === 'chain') return [...spellMoves(s, p, p.chain[0].key, true), { type: 'skip', id: 'skip' }, ...instantMoves(s, p), ...fieldMoves(s, p), ...guardMoves(s, p)];       // the head spell (the owner may always skip it), an instant, the unused Field action or a Guardian move between spells
   if (s.phase === 'bonus') {                                                         // a second attack: another target, or stop; nothing may come between
     const c = locate(s, s.bonus.cardId).card;
     return [...bonusTargets(s, s.bonus).map((t) => ({ type: 'attack', id: `attack:${c.id}:${t.id}`, cardId: c.id, targetId: t.id, bonus: true })), { type: 'decline', id: 'decline' }];
@@ -242,7 +311,7 @@ export const moveError = (s, move, moves = legalMoves(s)) => (moves.some((m) => 
 
 // ---- what a move does --------------------------------------------------------------------------------------------------------------------
 const ev = (s, e) => s.events.push(e);
-const clean = (c) => { delete c.guards; delete c.spent; delete c.slot; return c; };
+const clean = (c) => { delete c.guards; delete c.spent; delete c.slot; delete c.boundBy; return c; };
 const discard = (s, c) => s.players[c.owner].discard.push(clean(c));
 /** A card leaves play; any Guardian guarding it goes back to its owner's hand (a Guardian in play always guards a card). */
 function remove(s, c) {
@@ -259,8 +328,12 @@ function win(s, seat) { s.phase = 'over'; s.winner = seat; ev(s, { t: 'win', p: 
 /** Hit a creature or device that is not a Heart: a ready card turns spent; a spent one is defeated (a device is always spent). */
 function hit(s, t) {
   if (isCreature(t) && !t.spent) { t.spent = true; ev(s, { t: 'hit', id: t.id }); return; }
-  ev(s, { t: 'defeat', id: t.id });
-  if (warlockMode(s) && t.key === 'warlock') { remove(s, t); s.players[t.owner].hand.push(clean(t)); return; }      // Warlock mode (round 4): a defeated Warlock goes back to its owner's hand
+  defeat(s, t, { t: 'defeat', id: t.id });
+}
+/** `t` is defeated (`e` its event): it leaves play for its owner's discard pile, or (Warlock mode, round 4) a Warlock goes back to its owner's hand. */
+function defeat(s, t, e) {
+  ev(s, e);
+  if (warlockMode(s) && t.key === 'warlock') { remove(s, t); s.players[t.owner].hand.push(clean(t)); return; }
   remove(s, t); discard(s, t);
 }
 /**
@@ -285,12 +358,25 @@ function attack(s, p, k, t, { second = false, free = false } = {}) {
   if (!free) s.used.field = true;
   k.spent = true;                                         // an attack is a hit, and the attacker turns spent
   ev(s, sheltered ? { t: 'attack', id: k.id, hit: t.id, portal: via, lit: true } : { t: 'attack', id: k.id, hit: t.id, portal: via });     // `lit`: a spent attacker that a Lantern Keeper lets attack
+  const spends = isCreature(t) && !t.spent;              // (Warlock V2 step 2: an attack that spends a creature is what the Angel answers)
   if (t.key === 'heart') strikeHeart(s, t, k); else hit(s, t);
-  if (via && warlockMode(s)) closePortal(s, p);           // Warlock mode (4 Dec 2026): the Portal opens once
+  const angel = spends && t.owner !== k.owner && s.players[t.owner].field.includes(t) && avenger(s, t.owner);
+  if (angel && p.field.includes(k)) defeat(s, k, { t: 'defeat', id: k.id, by: angel.id, exchange: t.id });      // Warlock V2 step 2: "An enemy creature that spends one of your creatures is defeated" (`exchange`: the creature it spent)
+  if (k.key === 'jailer' && v2(s) && p.field.includes(k) && isCreature(t) && s.players[t.owner].field.includes(t)) { t.boundBy = [...(t.boundBy ?? []).filter((id) => id !== k.id), k.id]; ev(s, { t: 'bind', id: t.id, by: k.id }); }      // Warlock V2: a creature the Jailer hits (and does not defeat) can't be readied while the Jailer is in play
+  if (via && warlockMode(s) && !v2(s)) closePortal(s, p);           // Warlock mode (4 Dec 2026): the Portal opens once (Warlock V2 step 2: it stays)
   if (second) { if (s.phase !== 'over') s.phase = back; delete s.bonus; return; }
   if (s.phase === 'over' || !p.field.includes(k) || !attacksTwice(s, k)) return;        // an attacker defeated by striking a Heart has no second attack
   const bonus = { cardId: k.id, back, free };
   if (bonusTargets(s, bonus).length) { s.phase = 'bonus'; s.bonus = bonus; ev(s, { t: 'bonus', id: k.id }); }
+}
+/**
+ * The turn is over. Warlock V2 (6 Dec 2026, designer): a player holding more cards than the hand limit first discards down to it, choosing each card
+ * (`phase: 'discard'`, a 'limit' event saying how many are over); then the turn passes.
+ */
+function closeTurn(s) {
+  const lim = handLimit(s), p = s.players[s.turn];
+  if (lim !== null && p.hand.length > lim) { s.phase = 'discard'; ev(s, { t: 'limit', p: p.idx, over: p.hand.length - lim }); return; }
+  endTurn(s);
 }
 function endTurn(s) {
   s.turn = 1 - s.turn; s.phase = 'play';
@@ -319,7 +405,7 @@ function resolve(s, p, kind, legal, by) {
     const at = locate(s, legal.targetId), c = at.card, q = at.p; if (at.zone === 'chain' && warlockMode(s)) stampSlots(q); const slot = at.zone === 'chain' ? slotOf(q, c) : undefined;
     q[at.zone].splice(q[at.zone].indexOf(c), 1);                 // from a discard pile, or from a Chain (which closes up; in the Warlock mode its slot is left empty)
     clean(c); c.owner = p.idx;                                   // it changes sides
-    const inPlay = isCreature(c) || kindOf(c) === 'device';      // a creature or a device is played free (no Field action): every creature enters ready (18 Nov 2026), a Guardian guarding the card chosen; a device enters spent like any device
+    const inPlay = (isCreature(c) && kindIn(s, c) === 'creature') || kindOf(c) === 'device';      // (Warlock V2: a Summoned Knight prints as a spell, so it goes to the hand)      // a creature or a device is played free (no Field action): every creature enters ready (18 Nov 2026), a Guardian guarding the card chosen; a device enters spent like any device
     if (inPlay) {
       if (kindOf(c) === 'device' || (warlockMode(s) && c.key === 'maniac')) c.spent = true;      // Warlock mode: a card brought into play enters as if just played, so a Maniac enters spent
       p.field.push(c);
@@ -334,6 +420,11 @@ function resolve(s, p, kind, legal, by) {
     const k = card(legal.attackerId);
     ev(s, { t: 'shadow', id: k.id, by });
     attack(s, p, k, card(legal.targetId), { free: true });       // the same attack sequence as a Field attack, without using the Field action
+  } else if (kind === 'summoned') {                          // Warlock V2: the Summoned Knight leaves the Chain and enters play ready (`s.entered`: so it is not also discarded), then may attack; an Encore's recast makes the one in play attack again
+    let k;
+    if (legal.enter) { k = p.chain.shift(); clean(k); p.field.push(k); s.entered = true; ev(s, { t: 'summon', id: k.id, by }); }
+    else k = card(legal.attackerId);
+    if (legal.targetId) attack(s, p, k, card(legal.targetId), { free: true });
   } else if (kind === 'finders') {                          // Warlock mode: the creature changes sides as it is, ready or spent (it was unguarded, so no Guardian goes with it)
     const c = card(legal.targetId), q = s.players[c.owner];
     q.field.splice(q.field.indexOf(c), 1); c.owner = p.idx; p.field.push(c);
@@ -378,10 +469,10 @@ function play(state, legal) {
   if (legal.type === 'deploy') {
     const c = take('hand', legal.cardId);
     p.field.push(c); if (!instantCreature(s, c)) s.used.field = true;              // an instant creature (the Lantern Keeper since 18 Nov 2026, the Maniac since 19 Nov 2026) is deployed without the Field action
-    if (c.key === 'maniac' || kindOf(c) === 'device') c.spent = true;             // a Maniac and every device enter spent
+    if (c.key === 'maniac' || kindOf(c) === 'device' || (v2(s) && c.key === 'warlock')) c.spent = true;             // a Maniac and every device enter spent; Warlock V2 (6 Dec 2026 playtest): so does the Warlock, so a returning caster can't cast the turn it comes back
     if (legal.dest === 'guard') c.guards = legal.targetId;
-    const touches = c.key === 'portal' ? s.players[1 - p.idx].field.filter((g) => g.key === 'guardian') : c.key === 'resolve' ? p.field.filter(isCreature) : null;
-    ev(s, touches ? { t: 'deploy', id: c.id, touches: touches.map((g) => g.id) } : { t: 'deploy', id: c.id });   // what a Warp Portal or a Heaven's Resolve affects as it comes in (for the front end's effects)
+    const touches = c.key === 'portal' && v2(s) ? affects(s, c) : c.key === 'portal' ? s.players[1 - p.idx].field.filter((g) => g.key === 'guardian').map((g) => g.id) : c.key === 'resolve' ? p.field.filter(isCreature).map((g) => g.id) : null;
+    ev(s, touches ? { t: 'deploy', id: c.id, touches } : { t: 'deploy', id: c.id });   // what a Warp Portal or a Heaven's Resolve affects as it comes in (for the front end's effects)
   } else if (legal.type === 'decline') {
     s.phase = s.bonus.back || 'play'; delete s.bonus;
   } else if (legal.type === 'attack') {
@@ -393,7 +484,7 @@ function play(state, legal) {
     ev(s, { t: 'reguard', id: g.id, from: was, to: g.guards });
   } else if (legal.type === 'recover') {
     const stands = recovers(s, p), free = freeRecover(s, p.idx);
-    for (const c of p.field) if (stands(c)) delete c.spent;                      // Knights and Maniacs only (a spent defender waits for a Rally), or with a Resolve every creature, with no choosing
+    for (const c of p.field) if (stands(c) && !isBound(s, c)) delete c.spent;                      // Knights and Maniacs only (a spent defender waits for a Rally), or with a Resolve every creature, with no choosing
     if (!free) s.used.field = true;                                              // with a Heaven's Resolve it is free: the Field action is still there to use
     ev(s, { t: 'recover', p: p.idx, ...(free ? { free: true } : {}), ...(hasResolve(s, p.idx) ? { all: true } : {}) });      // `all`: a Heaven's Resolve stood every creature (in the Warlock mode it is not `free`)
   } else if (legal.type === 'wind') {
@@ -408,6 +499,10 @@ function play(state, legal) {
       stampSlots(p); const w = caster(s, p.idx); w.spent = true; s.lastCast = null; s.castList = []; s.echo = 0;
       ev(s, { t: 'release', p: p.idx, caster: w.id });
     } else ev(s, { t: 'release', p: p.idx });
+  } else if (legal.type === 'discard') {                   // Warlock V2: down to the hand limit, face up onto the discard pile
+    const c = take('hand', legal.cardId);
+    p.discard.push(clean(c));
+    ev(s, { t: 'discard', id: c.id, p: p.idx, from: 'hand' });
   } else if (legal.type === 'end') {
     ev(s, { t: 'end', p: p.idx });
   } else if (legal.type === 'cast') {                       // an instant played from the hand: free
@@ -420,9 +515,9 @@ function play(state, legal) {
     // Warlock mode (round 4): an Encore stays at the head until it has cast, or skipped, every spell before it again, one at a time (`echo` counts them)
     const echoing = warlockMode(s) && spell.key === 'encore' && s.echo + 1 < s.castList.length, to = echoing ? 'chain' : 'discard';
     if (legal.type === 'skip') ev(s, { t: 'skip', id: spell.id, p: p.idx, to });
-    else { ev(s, { t: 'cast', id: spell.id, spell: spell.key, p: p.idx, from: 'chain', to }); resolve(s, p, legal.type, legal, spell.id); }
+    else { ev(s, { t: 'cast', id: spell.id, spell: spell.key, p: p.idx, from: 'chain', to: legal.enter ? 'field' : to }); resolve(s, p, legal.type, legal, spell.id); }      // (a Summoned Knight entering play goes to the field)
     if (echoing && s.phase !== 'over') { s.echo += 1; light(state, s); return s; }
-    p.discard.push(clean(p.chain.shift()));
+    if (s.entered) delete s.entered; else p.discard.push(clean(p.chain.shift()));      // a Summoned Knight that entered play has already left the Chain
     if (warlockMode(s)) { if (spell.key !== 'encore' && legal.type !== 'skip') s.castList.push(legal.type); s.echo = 0; s.lastCast = legal.type === 'skip' ? null : legal.type; }      // what an Encore after this repeats
   }
   light(state, s);
@@ -434,6 +529,7 @@ function play(state, legal) {
     s.phase = 'play';                                        // the Chain is done: back to the turn it interrupted
     delete s.lastCast; delete s.castList; delete s.echo;                     // (Warlock mode only: nothing to remember once the release is over)
   }
-  if (legal.type === 'end' || legalMoves(s).every((m) => m.type === 'end')) endTurn(s);      // the turn ends when the player says so, or when nothing is left to do (the turn's Guardian move, while unused and possible, is something to do: the player chooses where it ends the turn)
+  if (s.phase === 'discard') { if (p.hand.length <= handLimit(s)) endTurn(s); return s; }      // the last card over the limit is gone: the turn ends
+  if (legal.type === 'end' || legalMoves(s).every((m) => m.type === 'end')) closeTurn(s);      // the turn ends when the player says so, or when nothing is left to do (the turn's Guardian move, while unused and possible, is something to do: the player chooses where it ends the turn)
   return s;
 }

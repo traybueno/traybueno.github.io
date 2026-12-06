@@ -6,7 +6,7 @@
  *   drop    a place a source can be dropped: a card, a Chain slot, a discard pile, or the player's own field
  *   step    what happens after a drop: commit the one move left, or ask for a second choice
  */
-import { locate, CARDS } from '../../src/index.js?v=dbb0a43';
+import { locate, CARDS } from '../../src/index.js?v=2fb88f2';
 
 export const dropKey = {
   card: (id) => `card:${id}`,
@@ -14,7 +14,7 @@ export const dropKey = {
   pile: (owner) => `pile:${owner}`,
   field: () => 'zone:field',
 };
-const SPELL_MOVES = ['fireball', 'shift', 'kiss', 'rally', 'behind', 'shadow', 'finders'];      // finders: the Warlock mode's Finders Keepers
+const SPELL_MOVES = ['fireball', 'shift', 'kiss', 'rally', 'behind', 'shadow', 'finders', 'summoned'];      // finders: the Warlock mode's Finders Keepers; summoned: Warlock V2's Summoned Knight cast from the Chain
 
 /** The card a move is made with, or null for a move with no card (End turn, Draw, Release, Recover, Skip). */
 export function sourceOf(view, move, seat) {
@@ -46,6 +46,8 @@ export function dropOf(view, move, seat, { open = false } = {}) {
     case 'reguard': return move.dest === 'none' ? { type: 'field' } : { type: 'card', id: move.targetId };
     case 'wind': return { type: 'slot', owner: seat, index: move.pos };
     case 'ready': return { type: 'field' };                             // simple-tokyo: a spent creature readies itself where it stands
+    case 'summoned': return move.targetId ? { type: 'card', id: move.targetId } : { type: 'field' };      // Warlock V2: onto what it attacks, or onto your side to enter play without attacking
+    case 'discard': return { type: 'pile', owner: seat };               // Warlock V2: over the hand limit at the end of the turn, a hand card onto your own discard pile
     case 'behind': return { type: 'field' };                            // never dragged: the front end plays it by itself when it is the head of the Chain
     default: {                                                         // attack, and every spell: onto its target
       const at = locate(view, move.targetId);
@@ -90,10 +92,12 @@ function phrase(view, m) {
     case 'fireball': return ['a card', 'to hit it'];
     case 'shift': return [zone() === 'chain' ? 'a spell in their Chain' : 'an enemy Guardian', 'to send it back to their hand'];
     case 'kiss': return ['a card', 'to take it'];                     // the open piles and the Chains show which (kept to one line: the banner sits between the open piles)
-    case 'rally': return ['one of your creatures', 'to ready it'];
+    case 'rally': return [view.settings?.mode === 'warlock2' ? 'your Heart or a spent creature' : 'one of your creatures', 'to ready it'];      // Warlock V2 (6 Dec 2026): a Rally can ready your Heart
     case 'behind': return ['the table', 'to hit every unguarded creature, yours too'];
     case 'shadow': return ['an enemy card', 'to attack it'];
     case 'finders': return ['an enemy creature', 'to take it'];
+    case 'discard': return ['your discard pile', 'to discard it'];
+    case 'summoned': return m.targetId ? ['an enemy card', m.enter ? 'to enter play and attack it' : 'to attack it again'] : ['your side of the table', 'to enter play without attacking'];
     default: return null;
   }
 }

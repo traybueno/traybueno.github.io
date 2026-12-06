@@ -7,19 +7,19 @@
  * while you watch from seat 0 (`?seat=1` flips the view); `?learn` opens Learn to play (tutorial.js); `?vs=anim` is the animation board (made-up positions and a menu of effects to replay, see animboard.js); the Bot vs Bot game's compact log is `fcLog()` in the console. Dev aids: ?bot=squire|knight|warlock skips the start screen, ?seed=N picks the deal, ?plies=K plays K random
  * legal moves first (a mid-game position to try things on), ?seat=0|1 fixes who is looking, key N deals a new game.
  */
-import { newGame as dealGame, legalMoves, apply, viewFor, CARDS, MODES, DEFAULT_MODE, modeOf, referenceFor, caster } from '../../src/index.js?v=dbb0a43';
-import { loadArt } from './assets.js?v=dbb0a43';
-import { Scene } from './scene.js?v=dbb0a43';
-import { Input } from './input.js?v=dbb0a43';
-import { createSound } from './sound.js?v=dbb0a43';
-import { createMusic } from './music.js?v=dbb0a43';
-import { createUI } from './ui.js?v=dbb0a43';
-import { makeBot, PROFILES } from './bot.js?v=dbb0a43';
-import { MatchLog } from './match.js?v=dbb0a43';
-import { saveGame, savedGames, clearGames, gameFileName } from './gamelog.js?v=dbb0a43';
-import { SCENARIOS, build, stepMove } from './animboard.js?v=dbb0a43';
-import { STORY, Tutor, buildLesson } from './tutorial.js?v=dbb0a43';
-import { createGuide } from './guide.js?v=dbb0a43';
+import { newGame as dealGame, legalMoves, apply, viewFor, CARDS, MODES, DEFAULT_MODE, modeOf, referenceFor, caster, isWarlockMode, releaseCost, heartThreats, locate } from '../../src/index.js?v=2fb88f2';
+import { loadArt } from './assets.js?v=2fb88f2';
+import { Scene } from './scene.js?v=2fb88f2';
+import { Input } from './input.js?v=2fb88f2';
+import { createSound } from './sound.js?v=2fb88f2';
+import { createMusic } from './music.js?v=2fb88f2';
+import { createUI } from './ui.js?v=2fb88f2';
+import { makeBot, PROFILES } from './bot.js?v=2fb88f2';
+import { MatchLog } from './match.js?v=2fb88f2';
+import { saveGame, savedGames, clearGames, gameFileName } from './gamelog.js?v=2fb88f2';
+import { SCENARIOS, build, stepMove } from './animboard.js?v=2fb88f2';
+import { STORY, Tutor, buildLesson } from './tutorial.js?v=2fb88f2';
+import { createGuide } from './guide.js?v=2fb88f2';
 
 const params = new URLSearchParams(location.search);
 const hotseat = params.get('vs') === 'hotseat', watch = params.get('vs') === 'bots', anim = params.get('vs') === 'anim';
@@ -90,6 +90,22 @@ try {
 
   /** One line saying what just happened (the motion alone can leave it unclear), shown for a few seconds. */
   scene.say = (text) => { note = text; hint(); clearTimeout(noteTimer); noteTimer = setTimeout(() => { note = ''; hint(); }, 4200); };
+  /**
+   * Warlock V2 (5 Dec 2026, studies/2026-12-05-playtest-notes/PLAYTEST.md fix A), on your own turn: when you could release now, what that surely costs your own side (the
+   * engine's `releaseCost`); otherwise, when your spent Heart is open to a blow on their next turn, "check" (the engine's `heartThreats`). Words only, no numbers.
+   */
+  function v2Warning() {
+    if (modeOf(game) !== 'warlock2' || game.phase !== 'play' || game.turn !== viewer || botsTurn() || tutor) return '';
+    const names = (ids) => { const n = ids.map((id) => CARDS[locate(game, id).card.key].name); return n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n.at(-1)}` : n[0]; };
+    if (legalMoves(game).some((m) => m.type === 'release')) {
+      const { hits } = releaseCost(game, viewer), dead = [...new Set(hits.filter((h) => h.defeats).map((h) => h.id))], hurt = [...new Set(hits.filter((h) => !h.defeats && !dead.includes(h.id)).map((h) => h.id))];
+      if (hits.length) return `If you release: your Behind You ${[dead.length && `defeats your ${names(dead)}`, hurt.length && `spends your ${names(hurt)}`].filter(Boolean).join(', and ')}.`;
+    }
+    const threats = heartThreats(game, viewer);
+    if (!threats.length) return '';
+    const how = threats.some((t) => t.how === 'fireball') ? 'their wound Fireball' : threats.some((t) => t.how === 'attack') ? 'an attack' : 'their Shadow Step';
+    return `Check: your spent Heart is open, and ${how} can finish it next turn.`;
+  }
   /** One line of guidance, only when the situation is not obvious. */
   function hint() {
     let text = input.hintText;
@@ -98,10 +114,12 @@ try {
     else if (note) text = note;                                               // a line about what just happened wins over guidance for a moment
     else if (botsTurn()) text = `${name()}’s turn`;
     else if (!text && game.phase === 'chain' && !input.sel) { const head = game.players[game.turn].chain[0], next = game.castList?.[game.echo ?? 0], again = head?.key === 'encore' && next ? { ...head, key: next } : null;      // an Encore casts every spell before it again, one at a time (Warlock mode, round 4)
-      const say = (c) => (c.key === 'shadow' ? 'Shadow Step: drag one of your attackers onto what it attacks, or Skip.' : c.key === 'behind' ? 'Behind You hits every unguarded creature, yours too.' : `${CARDS[c.key].name} is up.`);
+      const say = (c) => (c.key === 'shadow' ? 'Shadow Step: drag one of your attackers onto what it attacks, or Skip.' : c.key === 'summoned' ? 'Summoned Knight: drag it onto what it attacks, or onto your side to enter without attacking, or Skip.' : c.key === 'behind' ? 'Behind You hits every unguarded creature, yours too.' : `${CARDS[c.key].name} is up.`);
       text = head ? (again ? `Encore casts ${CARDS[again.key].name} again. ${again.key === 'shadow' || again.key === 'behind' ? say(again) : ''}`.trim() : head.key === 'encore' ? 'Encore has nothing before it to cast: Skip.' : head.key === 'finders' && !legalMoves(game).some((m) => m.type === 'finders') ? 'Finders Keepers only takes when it is third: Skip.' : say(head)) : ''; }
-    else if (!text && modeOf(game) === 'warlock' && game.phase === 'play' && game.turn === viewer && !game.used.chain && game.players[viewer].chain.length && !caster(game, viewer)) text = game.players[viewer].field.some((c) => c.key === 'warlock') ? 'Your Warlock is spent: Recover readies it, then it can release your Chain.' : 'Deploy your Warlock to release your Chain.';
+    else if (!text && (text = v2Warning())) { /* Warlock V2: the release preview, or check */ }
+    else if (!text && isWarlockMode(modeOf(game)) && game.phase === 'play' && game.turn === viewer && !game.used.chain && game.players[viewer].chain.length && !caster(game, viewer)) text = game.players[viewer].field.some((c) => c.key === 'warlock') ? 'Your Warlock is spent: Recover readies it, then it can release your Chain.' : 'Deploy your Warlock to release your Chain.';
     else if (!text && game.phase === 'bonus') text = 'Attack again, or Skip.';
+    else if (!text && game.phase === 'discard') text = 'You hold more cards than you started with: drag one onto your discard pile.';      // Warlock V2: the hand limit, one card at a time
     ui.hint(text, { prompt: !!note || !!tutor || (!anim && !botsTurn()) });              // what just happened, and what to tap next, stand out in the middle of the table; "Opponent's turn" stays in the corner
   }
   /** Show the game as it is now. `animate` plays the motion of the move that led here (its events); otherwise cards are simply put in place. */
@@ -111,7 +129,8 @@ try {
     if (tutor) ui.lesson(tutor.banner(game));
     ui.cont(tutor?.telling(game) && !paused ? () => { tutor.next(game); sync(); } : null);      // Learn to play: a line to read waits for Continue (the opponent waits too)
     scene.show(view, viewer, { snap, gather, held: gatherHeld, events: animate ? view.events : null }); input.setContext({ view, moves, seat: viewer });
-    ui.buttons(input.buttons); hint(); guide.set(!!tutor && !paused && (moves.length > 0 || tutor.telling(game)));
+    ui.buttons(input.buttons); hint();
+    if (!animate && modeOf(game) === 'warlock2' && game.phase !== 'over' && !botsTurn() && heartThreats(game, viewer).length) scene.flash(game.players[viewer].hearts[0].id);      // Warlock V2: check, as a glow on your Heart guide.set(!!tutor && !paused && (moves.length > 0 || tutor.telling(game)));
     document.title = anim ? 'Field + Chain · Animation board' : `Field + Chain · ${watch ? `Bot ${game.turn + 1}` : botsTurn() ? 'Opponent' : 'Your'} turn`;
     window.fc = { game, viewer, view, scene, input };
     clearTimeout(botTimer); clearTimeout(autoTimer);

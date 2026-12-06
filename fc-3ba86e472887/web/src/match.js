@@ -13,10 +13,10 @@
  * `=s` the target turned spent, `=x` it was defeated, `=r` an Angel took the blow, `=W` the attack won. The last line is `end win=p1 turns=12` and the final position.
  * Only counts are logged for hands and piles, except the seats a `MatchLog` is given `hands` for (the browser's own games): the log never says which cards are in a hand.
  */
-import { newGame, legalMoves, apply, locate, viewFor, CARDS, deckFor } from '../../src/index.js?v=dbb0a43';
-import { makeBot, PROFILES, TURN_LIMIT, BOT_VERSION, profileFor } from './bot.js?v=dbb0a43';
+import { newGame, legalMoves, apply, locate, viewFor, CARDS, deckFor, cardsFor } from '../../src/index.js?v=2fb88f2';
+import { makeBot, PROFILES, TURN_LIMIT, BOT_VERSION, profileFor } from './bot.js?v=2fb88f2';
 
-const CODE = { knight: 'K', maniac: 'M', guardian: 'G', angel: 'A', lantern: 'L', portal: 'P', resolve: 'H', fireball: 'F', shift: 'S', behind: 'B', shadow: 'D', rally: 'R', kiss: 'W', warlock: 'Y', encore: 'E', finders: 'X' };
+const CODE = { knight: 'K', maniac: 'M', guardian: 'G', angel: 'A', lantern: 'L', portal: 'P', resolve: 'H', fireball: 'F', shift: 'S', behind: 'B', shadow: 'D', rally: 'R', kiss: 'W', warlock: 'Y', encore: 'E', finders: 'X', jailer: 'N', summoned: 'U', magicangel: 'Q' };
 export const LEGEND = '# fcr1 K Knight, M Maniac, G Guardian, A Angel, L Lantern, P Portal, H Resolve, F Fireball, S Shift, B Behind You, D Shadow Step, R Rally, W Kiss, Y Warlock, E Encore, X Finders; lower case = spent; G>h guards the Heart, G>n the nth card of that field';
 
 const letter = (c) => (c.spent ? CODE[c.key].toLowerCase() : CODE[c.key]);
@@ -55,6 +55,7 @@ export function token(before, move, after) {
     case 'wind': return `wind:${hand(move.cardId)}@${move.pos}${move.rearranged ? '~' : ''}`;
     case 'release': return 'rel';
     case 'end': return 'end';
+    case 'discard': return `dis:${hand(move.cardId)}`;                     // Warlock V2: down to the hand limit as the turn ends
     case 'skip': return `skip:${CODE[before.players[me].chain[0].key]}`;
     case 'fireball': return `fb:${r(move.targetId)}${result}`;
     case 'behind': return `by${result}`;
@@ -64,6 +65,7 @@ export function token(before, move, after) {
     case 'rally': return `ra:${r(move.targetId)}`;
     case 'kiss': return `ki:${r(move.targetId)}${move.toId ? `>${r(move.toId)}` : ''}`;
     case 'finders': return `fk:${r(move.targetId)}`;
+    case 'summoned': return move.enter ? `su${move.targetId ? `:${r(move.targetId)}${result}` : ''}` : `su+:${r(move.targetId)}${result}`;      // Warlock V2: a Summoned Knight enters play (and attacks), or an Encore makes it attack again
     default: return move.type;
   }
 }
@@ -125,7 +127,7 @@ export function makePlayer(id, seat, seed) {
   return {
     seat, profile: { name: id },
     move(game, trace = null) {
-      const all = legalMoves(game), stop = all.find((m) => m.type === 'end') ?? all.find((m) => m.type === 'decline') ?? all.find((m) => m.type === 'skip');
+      const all = legalMoves(game), stop = all.find((m) => m.type === 'end') ?? all.find((m) => m.type === 'decline') ?? all.find((m) => m.type === 'skip') ?? all[0];
       if (game.turnNumber !== turn) { turn = game.turnNumber; made = 0; }
       if (trace) trace.kind = id;
       if (id === 'passive' || ++made > TURN_LIMIT) return stop ?? all[0];
@@ -135,7 +137,7 @@ export function makePlayer(id, seat, seed) {
 }
 
 /** Card key from a card id (`0-knight-2`, `1-guardian-s0`, `0-heart-1`); ids never change, even when a Witch's Kiss changes a card's side. */
-export const keyOf = (id) => id.split('-')[1];
+export const keyOf = (id) => String(id ?? '').split('-')[1];
 const bare = (s) => { const { events, ...rest } = s; return rest; };
 const PROGRESS = new Set(['draw', 'deploy', 'defeat', 'rescue', 'win']);
 const progressed = (s, events) => events.some((e) => PROGRESS.has(e.t) || (e.t === 'hit' && keyOf(e.id) === 'heart'));
@@ -157,13 +159,13 @@ export function gameFor(seed, setup = null) {
  * back under the pile, so the hand keeps its size. A field card is ready unless it says `:spent`; a Guardian placed this way guards nothing.
  */
 export function prepare(game, setup = {}) {
-  const g = JSON.parse(JSON.stringify(game));
+  const g = JSON.parse(JSON.stringify(game)), printed = cardsFor(g.settings?.mode);      // the kinds as this mode prints them (Warlock V2: Rally and Kiss are spells)
   for (const seat of [0, 1]) {
     const p = g.players[seat], asked = new Set();
     for (const zone of ['field', 'chain', 'discard', 'hand']) for (const entry of setup[zone]?.[seat] ?? []) {
       const [key, flag] = entry.split(':'), dealt = p.hand.findIndex((c) => c.key === key && !asked.has(c.id));
       if (!CARDS[key]) throw new Error(`Setup: no card "${key}".`);
-      if (zone === 'chain' && CARDS[key].kind !== 'spell') throw new Error(`Setup: only spells can be wound, not "${key}".`);
+      if (zone === 'chain' && printed[key].kind !== 'spell' && !printed[key].winds) throw new Error(`Setup: only spells can be wound, not "${key}".`);
       if (zone === 'field' && !['creature', 'device'].includes(CARDS[key].kind)) throw new Error(`Setup: "${key}" cannot stand on the field.`);
       if (zone === 'hand' && dealt >= 0) { asked.add(p.hand[dealt].id); continue; }          // already dealt to it
       let c, i = p.deck.findLastIndex((x) => x.key === key);

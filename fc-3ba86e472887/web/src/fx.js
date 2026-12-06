@@ -8,9 +8,9 @@
  * ({ x, y, z, yaw, spin, scale, face, dim }); a card that is `held` at a pose goes there, and is handed back to its place when the hold is released.
  */
 import * as THREE from 'three';
-import { CARDS } from '../../src/index.js?v=dbb0a43';
-import { SPRING } from './card.js?v=dbb0a43';
-import { handSpot, deckSpot } from './layout.js?v=dbb0a43';
+import { CARDS } from '../../src/index.js?v=2fb88f2';
+import { SPRING } from './card.js?v=2fb88f2';
+import { handSpot, deckSpot } from './layout.js?v=2fb88f2';
 
 const mix = (a, b, u) => { const o = { ...b }; for (const k of ['x', 'y', 'z', 'spin', 'scale', 'face']) o[k] = (a[k] ?? 0) + ((b[k] ?? 0) - (a[k] ?? 0)) * u; return o; };
 const moved = (a, b) => ['x', 'y', 'z', 'spin', 'face'].some((k) => Math.abs((a[k] ?? 0) - (b[k] ?? 0)) > 0.05) || !!a.dim !== !!b.dim;
@@ -20,7 +20,7 @@ const READ = 0.35;           // a spell that is not yours, or that moves another
 const HOLD = 0.85;           // how long the card a Kiss or a Shift takes is held up beside the spell before it goes
 const LAND = 0.38;           // how long after a card sets off from the hand it has come down in its place
 /** A rough stand-in for a device's colour where the art is not loaded (the tests); on the table the colour is read from the card's own frame. */
-const TINT = { portal: '#c99be8', lantern: '#c8f08c', resolve: '#ffe066', fireball: '#ff8a3c', behind: '#9b86e0', shift: '#7fd3e6', kiss: '#f08fc0', shadow: '#9a7fd0', heart: '#e86a7a', angel: '#f2efe6' };   // used only where the card art has no frame colour (tests)
+const TINT = { portal: '#c99be8', lantern: '#c8f08c', resolve: '#ffe066', fireball: '#ff8a3c', behind: '#9b86e0', shift: '#7fd3e6', kiss: '#f08fc0', shadow: '#9a7fd0', heart: '#e86a7a', angel: '#f2efe6', magicangel: '#c9b8ff' };   // used only where the card art has no frame colour (tests)
 const GOLD = '#ffd27a', KISS = '#ff7eb6';
 /** A CSS hex colour taken `k` of the way to black. */
 const darken = (hex, k) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - k)).toString(16).padStart(2, '0')).join('');
@@ -291,7 +291,8 @@ export class Fx {
           if (e.p === viewer && n.key) this.flip(e.id, at, 0.3, null, n.key);
           break;
         }
-        case 'deploy': case 'wind': {
+        case 'limit': { const mine = e.p === viewer; this.at(0.15, () => sc.say?.(mine ? 'You hold more cards than you started with: discard down.' : 'They hold too many cards and discard down.')); break; }      // Warlock V2: the hand limit
+        case 'deploy': case 'wind': case 'summon': case 'discard': {      // summon: Warlock V2's Summoned Knight goes from the Chain into play, like a deploy; discard: a hand card goes face up onto its owner's pile (the hand limit)
           const n = next.get(e.id); if (!n) break;
           let from;
           if (sc.cards.has(e.id)) from = live(e.id);
@@ -313,6 +314,7 @@ export class Fx {
           t = this.unleash(view.players[e.p].chain.map((c) => c.id), live, t, (id) => spot(id)?.key); break;      // a card's key is null while it is hidden from this seat
         }      // a card's key is null while it is hidden from this seat
         case 'cast': {
+          if (e.to === 'field') break;      // a Summoned Knight entering play: its 'summon' moves it
           const takes = events.some((x) => x.t === 'kiss' || x.t === 'recall' || x.t === 'shift'), theirs = e.p !== viewer;
           const n = next.get(e.id), show = { ...SHOW(side(e.p)), x: takes ? -2.2 : 0 };     // a Kiss or a Shift leaves room beside it for the card it takes
           let from;
@@ -324,6 +326,7 @@ export class Fx {
           if (theirs) this.at(t, () => sc.say?.(`Opponent casts ${CARDS[e.spell]?.name ?? 'a spell'}.`));
           break;
         }
+        case 'bind': { const n = next.get(e.id); if (n?.key) this.at(t + 0.5, () => sc.say?.(`${CARDS[n.key].name} is held: it can’t be readied while the Jailer is in play.`)); break; }      // Warlock V2
         case 'fireball': case 'shift': case 'rally': case 'kiss': case 'recall': case 'shadow': case 'finders': {
           if (!caster) break;
           const r = caster.ready, a = { x: caster.show.x, y: 0.6, z: caster.show.z };
@@ -393,11 +396,13 @@ export class Fx {
           const a = live(e.id), tg = live(e.hit), dir = unit(a, tg), far = dist(a, tg) > 5, o = caster?.lead ?? 0;      // a Shadow Step's attack waits for its spell
           const atk = (prev.get(e.id) ?? next.get(e.id))?.owner === viewer, They = atk ? 'Your' : 'Their';
           const closes = events.find((x) => x.t === 'defeat' && x.closes);      // Warlock mode (4 Dec 2026): the Portal opens once, and closes after this blow
-          if (e.portal) this.at(o + 0.02, () => sc.say?.(`${They} Warp Portal sends the attack straight past the Guardians${closes ? ', then closes' : ''}.`));
+          const anyPortal = () => [...view.players[0].field, ...view.players[1].field].find((c) => c.key === 'portal');      // Warlock V2: either player's Portal opens the way, and it stays
+          const portalSide = e.portal && !closes ? anyPortal() : null, by = portalSide && view.players[portalSide.owner] && portalSide.owner !== (prev.get(e.id) ?? next.get(e.id))?.owner ? 'The' : They;
+          if (e.portal) this.at(o + 0.02, () => sc.say?.(`${by} Warp Portal sends the attack straight past the Guardians${closes ? ', then closes' : ''}.`));
           else if (e.lit) this.at(o + 0.02, () => sc.say?.(`${They} Lantern Keeper lets a spent creature attack.`));
           if (e.lit) { const color = this.tint('lantern'); this.touch(e.id, o, 0.4, (c, u) => { c.bright = Math.sin(Math.PI * u); c.setVeil({ color, shape: 2, amount: 0.6 * Math.sin(Math.PI * u), alpha: 0.9 }); }); }   // a spent attacker the Lantern lets attack flares green
           if (e.portal) {
-            const pid = closes?.id ?? view.players[next.get(e.id)?.owner ?? prev.get(e.id)?.owner]?.field.find((c) => c.key === 'portal')?.id;
+            const pid = closes?.id ?? view.players[next.get(e.id)?.owner ?? prev.get(e.id)?.owner]?.field.find((c) => c.key === 'portal')?.id ?? anyPortal()?.id;
             this.at(o + 0.02, () => { const A = sc.cards.get(e.id), T = sc.cards.get(e.hit); if (A && T) { const a2 = A.root.position, t2 = T.root.position, purple = this.tint('portal'); sc.overlay.pixel?.('bolt', a2.x, a2.z, { x2: t2.x, z2: t2.z, y: 1, dur: 0.24, color: purple }); this.at(0.14, () => sc.overlay.pixel?.('pring', t2.x, t2.z, { r: 2.2, dur: 0.4, color: purple })); } });      // a jagged charge of Portal-purple pixels runs from the attacker straight through to its target
             if (pid) { this.glow(pid, o); this.ring({ card: pid }, o); }
             const owner = spot(e.hit)?.owner, color = this.tint('portal');           // the Guardians on the card hit are passed straight through: they go see-through for a beat
@@ -447,6 +452,15 @@ export class Fx {
           break;
         }
         case 'defeat': {                                         // by a Fireball: the card flies to its pile when the blow lands
+          if (e.exchange) {                                      // Warlock V2 (6 Dec 2026): the Angel defeats an enemy creature that spent one of its owner's creatures; feathers, a white bolt, and the attacker breaks
+            const at = (blow ?? 0.2) + 0.12, p0 = live(e.id), ap = live(e.by), wing = this.tint('angel');
+            if (ap) { this.glow(e.by, at - 0.1); this.ring({ card: e.by }, at - 0.1, { grow: 0.18 }); this.at(at - 0.1, () => sc.overlay.pixel?.('burst', ap.x, ap.z, { y: 1, n: 16, speed: 60, grav: 35, sway: 10, rise: 22, color: '#ffffff', color2: wing, dur: 1.1, big: 20 })); }
+            if (ap && p0) this.at(at - 0.05, () => sc.overlay.pixel?.('bolt', ap.x, ap.z, { x2: p0.x, z2: p0.z, y: 1, dur: 0.2, color: wing }));
+            this.sound('death', at + 0.04, p0); this.shatter(e.id, at, p0, spot(e.id)?.key); this.fly(e.id, p0, next.get(e.id) ?? p0, at, { lift: 1.0, half: 0.1 });
+            const mine = (prev.get(e.id) ?? next.get(e.id))?.owner === viewer;      // whose attacker it was, so the line reads right from either seat
+            this.at(at, () => sc.say?.(mine ? 'Their Angel defeats your attacker for spending one of their creatures.' : 'Your Angel defeats their attacker for spending one of your creatures.'));
+            break;
+          }
           if (e.closes) {                                        // a Warp Portal that has let its one blow through: it swirls shut and goes to its pile just after the blow
             const at = (blow ?? 0.2) + 0.12, p0 = live(e.id), color = this.tint('portal');
             if (p0) this.at(at, () => sc.overlay.pixel?.('burst', p0.x, p0.z, { y: 0.6, n: 18, speed: 45, grav: -20, color, color2: '#1b1428', dur: 0.7, big: 0 }));

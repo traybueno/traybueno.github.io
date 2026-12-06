@@ -1,17 +1,17 @@
 /** The supplied card art: one blank face per card key (the engine's `CARDS` keys; frame and picture, no words), with the engine's name, type and text drawn on it (face.js), and one card back. */
 import * as THREE from 'three';
-import { CARDS, MODES, DEFAULT_MODE, cardsFor } from '../../src/index.js?v=dbb0a43';
-import { drawFace, FONT } from './face.js?v=dbb0a43';
+import { CARDS, MODES, DEFAULT_MODE, cardsFor } from '../../src/index.js?v=2fb88f2';
+import { drawFace, FONT } from './face.js?v=2fb88f2';
 
 const BASE = new URL('../assets/cards/', import.meta.url);
 /** Engine card key -> blank image file (without .png). The Berserker is the `maniac` card. */
-export const FACE_FILE = { heart: 'heart', knight: 'knight', maniac: 'maniac', guardian: 'guardian', angel: 'angel', lantern: 'lanternkeeper', portal: 'warpportal', resolve: 'heavensresolve', fireball: 'fireball', shift: 'shift', behind: 'behindyou', shadow: 'shadowstep', rally: 'rally', kiss: 'witchkiss' };
+export const FACE_FILE = { heart: 'heart', knight: 'knight', maniac: 'maniac', guardian: 'guardian', angel: 'angel', lantern: 'lanternkeeper', portal: 'warpportal', resolve: 'heavensresolve', fireball: 'fireball', shift: 'shift', behind: 'behindyou', shadow: 'shadowstep', rally: 'rally', kiss: 'witchkiss', encore: 'encore', finders: 'finderskeepers', jailer: 'jailer', summoned: 'summonedknight' };
 export const BACK_FILE = 'cardback';
 /**
- * Cards that have no art yet (the Warlock mode's, 3 Dec 2026): each borrows the frame of a supplied blank of its own type, with that card's picture painted out,
+ * Cards that have no art yet (the Warlock): each borrows the frame of a supplied blank of its own type, with that card's picture painted out,
  * so it reads as a stand-in rather than as the card it borrows from. Replace by adding the designer's blank to FACE_FILE and removing it here.
  */
-export const STAND_IN = { warlock: 'lanternkeeper', encore: 'shadowstep', finders: 'witchkiss' };
+export const STAND_IN = { warlock: 'lanternkeeper', magicangel: 'angel' };      // the Magic Angel (Warlock V2, 6 Dec 2026) borrows the Angel's frame until its art comes
 /** The picture box inside a blank's frame (every supplied blank has the same layout), in the 1024 x 1536 image. */
 const PICTURE = { x: 70, y: 234, w: 882, h: 658 };
 const standIn = (img) => { const c = document.createElement('canvas'); c.width = img.width; c.height = img.height; const g = c.getContext('2d'); g.drawImage(img, 0, 0); g.fillStyle = '#000'; g.fillRect(PICTURE.x, PICTURE.y, PICTURE.w, PICTURE.h); return { image: c, dispose() {} }; };

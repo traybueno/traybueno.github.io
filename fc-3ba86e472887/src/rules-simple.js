@@ -19,8 +19,8 @@
  * studies/2026-11-29-one-thing/tools/rules-simple-v1-play-and-wind.js). 29 Nov 2026 it became one thing a turn, with drawing one of the
  * choices (kept in rules-simple-v2-ready-allowed.js), and the same day readying a spent creature stopped being one of the choices.
  */
-import { CARDS, CHAIN_MAX, HAND_SIZE } from './cards.js?v=dbb0a43';
-import { drawCards } from './state.js?v=dbb0a43';
+import { CARDS, CHAIN_MAX, HAND_SIZE } from './cards.js?v=2fb88f2';
+import { drawCards } from './state.js?v=2fb88f2';
 
 /** The cards a Guardian may guard: never a card that guards. */
 const GUARDABLE = ['heart', 'knight', 'maniac', 'angel', 'portal', 'resolve'];
