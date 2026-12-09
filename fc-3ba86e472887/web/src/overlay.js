@@ -4,7 +4,7 @@
  * never look like geometry. They fade in over a moment while settling a few pixels inward; the one under the pointer turns white and lengthens slightly.
  */
 import * as THREE from 'three';
-import { CARD_W, CARD_H } from './layout.js?v=2fb88f2';
+import { CARD_W, CARD_H } from './layout.js?v=d73f4a3';
 
 const ARM = 11, ARM_FOCUS = 15, GAP = 3, GAP_FROM = 9, FADE_IN = 0.11, FADE_OUT = 0.09;
 const COLOR = { idle: '#efe7c6', idleRgb: [239, 231, 198], focus: '#ffffff' };
@@ -132,7 +132,8 @@ export class Overlay {
     const sc = this.scene, out = [];
     for (const [dev, d] of sc.idle ?? []) {
       const up = sc.lifted?.has(dev) ? 1.6 : 1, on = (kind, card, i = 0) => { const w = Math.min(1, d.w * sc.idleOf(dev, card) * (card === dev || card === sc.hover?.id ? up : 1)); if (w > 0.01) out.push({ idle: kind, card, w, color: d.color, i, dev }); };
-      if (d.key === 'angel' || d.key === 'magicangel') { if (d.heart) on('heart', d.ids[0]); else d.ids.forEach((id, i) => on('lit', id, i)); continue; }      // Warlock V2: the Angel's creatures get a thin flickering edge (as a Keeper's lit cards do), in white
+      if (d.key === 'angel' || d.key === 'magicangel' || d.key === 'avengingangel') { if (d.heart) on('heart', d.ids[0]); else d.ids.forEach((id, i) => on('lit', id, i)); continue; }      // Warlock V2: the Angel's creatures get a thin flickering edge (as a Keeper's lit cards do), in white
+      if (d.key === 'jailer') { d.ids.forEach((id, i) => on('jail', id, i)); continue; }      // Warlock V2: a chain on each creature the Jailer holds (none on the Jailer itself; hovering a held card raises it)
       on(d.key, dev);
       d.ids.forEach((id, i) => on({ portal: 'thin', lantern: 'lit', resolve: 'mote' }[d.key], id, i));
     }
@@ -147,6 +148,7 @@ export class Overlay {
    *   resolve gold pixels drifting up off the card, and every few seconds a band of light sweeping up the frame
    *   mote    now and then a single gold pixel rising off one of the Resolve's attackers (each on its own time)
    *   heart   the Heart an Angel would save: a breathing dotted outline in the Angel's colour
+   *   jail    a creature a Jailer holds: a short pixel chain of three links across the bottom edge, as in the Jailer's picture, a glint running along it now and then
    */
   idle(g, it, q) {
     const P = 4, t = this.scene.idleT, w = it.w, sq = (x, y, s = P) => g.fillRect(Math.round(x / P) * P - s / 2, Math.round(y / P) * P - s / 2, s, s);
@@ -200,6 +202,17 @@ export class Overlay {
         const h = u / 1.3, k = Math.floor(ph), ys = q.map((p) => p[1]), tall = Math.max(...ys) - Math.min(...ys), [x, y] = inside(q, 0.2 + 0.6 * hash(it.card + k), 0.25 + 0.3 * hash(k + it.card + 'y'));
         g.globalAlpha = w * 0.85 * (1 - h) * Math.min(1, h * 5); sq(x, y - h * tall * 0.55);
       }
+    } else if (it.idle === 'jail') {
+      // Three links across the middle of the card's bottom edge: an open ring, a link seen side on, an open ring. Laid out in the card's own terms, so it lies with the card.
+      const len = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]), W = len(q[0], q[1]), [ux, uy] = unit(q[1][0] - q[0][0], q[1][1] - q[0][1]), [vx, vy] = unit(q[3][0] - q[0][0], q[3][1] - q[0][1]);
+      const S = Math.max(2, Math.round(W / 40)), [cx, cy] = inside(q, 0.5, 1), at = (a, b) => [cx + ux * a + vx * b, cy + uy * a + vy * b];
+      const pts = [], link = W * 0.13, ring = (a0, rx, ry, k) => { for (let j = 0; j < k; j++) { const th = (j / k) * Math.PI * 2; pts.push([a0 + Math.cos(th) * rx, Math.sin(th) * ry, a0]); } };
+      ring(-link * 0.95, link * 0.5, link * 0.3, 14); ring(link * 0.95, link * 0.5, link * 0.3, 14);
+      for (let j = -3; j <= 3; j++) pts.push([j * link * 0.12, 0, 0]);                          // the middle link, side on: a short bar through both rings
+      const glint = frac(t / 3.6 + it.i * 0.3) * 3.6, gx = -link * 1.6 + (glint / 0.7) * link * 3.2;      // a glint crosses the chain in 0.7 s, once every 3.6 s
+      for (const [a, b] of pts) { const [x, y] = at(a, b); g.globalAlpha = w * 0.9; g.fillStyle = '#0a0907'; g.fillRect(Math.round(x) - S / 2 - 1, Math.round(y) - S / 2 - 1, S + 2, S + 2); }      // a dark edge keeps it readable over bright art
+      for (const [a, b] of pts) { const [x, y] = at(a, b), lit = glint < 0.7 ? Math.max(0, 1 - Math.abs(a - gx) / (link * 0.5)) : 0; g.fillStyle = lit > 0.3 ? '#ffffff' : it.color; g.globalAlpha = w * (0.85 + 0.15 * lit); g.fillRect(Math.round(x) - S / 2, Math.round(y) - S / 2, S, S); }
+      g.fillStyle = it.color;
     } else if (it.idle === 'heart') {
       const b = 0.5 + 0.5 * Math.sin(t * 1.6);
       for (let i = 0; i < n; i++) { if (i & 1) continue; const [x, y] = around(q, i / n, 5 + b); g.globalAlpha = w * (0.35 + 0.3 * b); sq(x, y, 2); }

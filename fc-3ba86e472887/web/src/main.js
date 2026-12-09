@@ -3,23 +3,24 @@
  * (by dragging or tapping cards, and a few buttons) and sends the chosen one to `apply`. Nothing here decides anything about the rules.
  *
  * You play seat 0 against a bot at seat 1 (src/bot.js; pick Squire, Knight or Warlock on the start screen). `?vs=hotseat` plays two humans on one screen
- * instead, with a cover between turns. `?vs=bots&bot0=squire|knight|warlock&bot1=...` (or Developer tools › Watch two bots on the title screen) lets two bots play each other
- * while you watch from seat 0 (`?seat=1` flips the view); `?learn` opens Learn to play (tutorial.js); `?vs=anim` is the animation board (made-up positions and a menu of effects to replay, see animboard.js); the Bot vs Bot game's compact log is `fcLog()` in the console. Dev aids: ?bot=squire|knight|warlock skips the start screen, ?seed=N picks the deal, ?plies=K plays K random
+ * instead, with a cover between turns. `?vs=bots&bot0=squire|knight|warlock&bot1=...` (or Developer tools › Watch two bots on the title screen, which also picks the game mode) lets two bots play each other
+ * while you watch from seat 0 (`?mode=` names the mode, `?seat=1` flips the view); `?learn` opens Learn to play (tutorial.js); `?vs=anim` is the animation board (made-up positions and a menu of effects to replay, see animboard.js); the Bot vs Bot game's compact log is `fcLog()` in the console. Dev aids: ?bot=squire|knight|warlock skips the start screen, ?seed=N picks the deal, ?plies=K plays K random
  * legal moves first (a mid-game position to try things on), ?seat=0|1 fixes who is looking, key N deals a new game.
  */
-import { newGame as dealGame, legalMoves, apply, viewFor, CARDS, MODES, DEFAULT_MODE, modeOf, referenceFor, caster, isWarlockMode, releaseCost, heartThreats, locate } from '../../src/index.js?v=2fb88f2';
-import { loadArt } from './assets.js?v=2fb88f2';
-import { Scene } from './scene.js?v=2fb88f2';
-import { Input } from './input.js?v=2fb88f2';
-import { createSound } from './sound.js?v=2fb88f2';
-import { createMusic } from './music.js?v=2fb88f2';
-import { createUI } from './ui.js?v=2fb88f2';
-import { makeBot, PROFILES } from './bot.js?v=2fb88f2';
-import { MatchLog } from './match.js?v=2fb88f2';
-import { saveGame, savedGames, clearGames, gameFileName } from './gamelog.js?v=2fb88f2';
-import { SCENARIOS, build, stepMove } from './animboard.js?v=2fb88f2';
-import { STORY, Tutor, buildLesson } from './tutorial.js?v=2fb88f2';
-import { createGuide } from './guide.js?v=2fb88f2';
+import { newGame as dealGame, legalMoves, apply, viewFor, CARDS, MODES, DEFAULT_MODE, modeOf, referenceFor, caster, isWarlockMode, isV2Mode, isSlimMode, actors, releaseCost, heartThreats, locate, cardName } from '../../src/index.js?v=d73f4a3';
+import { loadArt } from './assets.js?v=d73f4a3';
+import { Scene } from './scene.js?v=d73f4a3';
+import { Input } from './input.js?v=d73f4a3';
+import { createSound } from './sound.js?v=d73f4a3';
+import { createMusic } from './music.js?v=d73f4a3';
+import { createUI } from './ui.js?v=d73f4a3';
+import { PROFILES, BOT_VERSION } from './bot.js?v=d73f4a3';
+import { createBots } from './botclient.js?v=d73f4a3';
+import { MatchLog, turnGuard } from './match.js?v=d73f4a3';
+import { saveGame, savedGames, clearGames, gameFileName } from './gamelog.js?v=d73f4a3';
+import { SCENARIOS, build, stepMove } from './animboard.js?v=d73f4a3';
+import { STORY, Tutor, buildLesson } from './tutorial.js?v=d73f4a3';
+import { createGuide } from './guide.js?v=d73f4a3';
 
 const params = new URLSearchParams(location.search);
 const hotseat = params.get('vs') === 'hotseat', watch = params.get('vs') === 'bots', anim = params.get('vs') === 'anim';
@@ -56,8 +57,9 @@ try {
   addEventListener('click', (e) => { if (e.target.closest?.('button')) scene.sound.play('click'); }, { capture: true });
   const music = createMusic();                                             // the music (music.js): the start screen's track, then a game's; its own On/Off beside the effects
 
+  let guard = null;                                                         // Bot vs Bot: stops a match that is going nowhere (match.js)
   let tutor = null;                                                         // Learn to play (tutorial.js): the story being played, if any
-  let game, viewer, bots = [], log = null, rec = null, recId = null, recTitle = '', recAt = 0, gather = null, gatherHeld = null, botTimer = null, autoTimer = null, botMoves = 0, overTimer = null, note = '', noteTimer = null, paused = false;
+  let game, viewer, bots = null, log = null, rec = null, recId = null, recTitle = '', recAt = 0, gather = null, gatherHeld = null, botTimer = null, autoTimer = null, botMoves = 0, overTimer = null, note = '', noteTimer = null, paused = false;
   const SPEEDS = { normal: 1, fast: 0.55, off: 0 };
   let speed = (() => { try { return SPEEDS[localStorage.getItem('fc-speed')] !== undefined ? localStorage.getItem('fc-speed') : 'normal'; } catch { return 'normal'; } })();
   scene.fx.speed = SPEEDS[speed];
@@ -81,12 +83,13 @@ try {
   const input = new Input(scene, {
     onMove: (m) => play(m),
     onGather: (ids, held = null) => { if (JSON.stringify([ids, held]) !== JSON.stringify([gather, gatherHeld])) { gather = ids; gatherHeld = ids ? held : null; scene.show(viewFor(game, viewer), viewer, { gather, held: gatherHeld }); } },
-    onChange: () => hint(),
+    onChange: () => { buttons(); hint(); },
     onPreview: (key, right) => ui.preview(key, right),
   });
   const guide = createGuide(scene, input);                                  // Learn to play: the mouse that shows each move (guide.js)
   const botsTurn = () => !anim && !hotseat && game.phase !== 'over' && !tutor?.done(game) && !tutor?.telling(game) && (watch || game.turn === BOT);       // a finished lesson stops the opponent too
-  const name = () => (watch ? PROFILES[botIds[game.turn]].name : 'Opponent');
+  const botName = (seat) => `${PROFILES[botIds[seat]].name} (Bot ${seat + 1})`;
+  const name = () => (watch ? botName(game.turn) : 'Opponent');
 
   /** One line saying what just happened (the motion alone can leave it unclear), shown for a few seconds. */
   scene.say = (text) => { note = text; hint(); clearTimeout(noteTimer); noteTimer = setTimeout(() => { note = ''; hint(); }, 4200); };
@@ -95,16 +98,36 @@ try {
    * engine's `releaseCost`); otherwise, when your spent Heart is open to a blow on their next turn, "check" (the engine's `heartThreats`). Words only, no numbers.
    */
   function v2Warning() {
-    if (modeOf(game) !== 'warlock2' || game.phase !== 'play' || game.turn !== viewer || botsTurn() || tutor) return '';
-    const names = (ids) => { const n = ids.map((id) => CARDS[locate(game, id).card.key].name); return n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n.at(-1)}` : n[0]; };
+    if (!isV2Mode(modeOf(game)) || game.phase !== 'play' || game.turn !== viewer || botsTurn() || tutor) return '';
+    const names = (ids) => { const n = ids.map((id) => cardName(game, locate(game, id).card.key)); return n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n.at(-1)}` : n[0]; };
     if (legalMoves(game).some((m) => m.type === 'release')) {
       const { hits } = releaseCost(game, viewer), dead = [...new Set(hits.filter((h) => h.defeats).map((h) => h.id))], hurt = [...new Set(hits.filter((h) => !h.defeats && !dead.includes(h.id)).map((h) => h.id))];
-      if (hits.length) return `If you release: your Behind You ${[dead.length && `defeats your ${names(dead)}`, hurt.length && `spends your ${names(hurt)}`].filter(Boolean).join(', and ')}.`;
+      if (hits.length) return `If you ${slim() ? 'cast now' : 'release'}: your Behind You ${[dead.length && `defeats your ${names(dead)}`, hurt.length && `spends your ${names(hurt)}`].filter(Boolean).join(', and ')}.`;
     }
     const threats = heartThreats(game, viewer);
     if (!threats.length) return '';
-    const how = threats.some((t) => t.how === 'fireball') ? 'their wound Fireball' : threats.some((t) => t.how === 'attack') ? 'an attack' : 'their Shadow Step';
+    const how = threats.some((t) => t.how === 'fireball') ? `their ${slim() ? 'prepared' : 'wound'} Fireball` : threats.some((t) => t.how === 'attack') ? 'an attack' : 'their Shadow Step';
     return `Check: your spent Heart is open, and ${how} can finish it next turn.`;
+  }
+  const slim = () => !!game && isSlimMode(modeOf(game));
+  /** The action buttons as the input has them (Warlock-Slim: Release reads Cast). */
+  const buttons = () => ui.buttons(input.buttons, slim() ? { release: 'Cast' } : {});
+  /** Warlock-Slim: the spell being cast now, said with an Encore's repeat when it is one, or '' outside a casting. */
+  function casting() {
+    const head = game.phase === 'chain' || (game.phase === 'bonus' && game.bonus.back === 'chain') ? game.players[game.turn].chain[0] : null;
+    if (!head) return '';
+    const again = head.key === 'encore' ? game.castList?.[game.echo ?? 0] : null;
+    return again ? `${cardName(game, again)}, repeated by Encore` : cardName(game, head.key);
+  }
+  /** Warlock-Slim: whether the preparation is unused, which creatures can act (the engine's `actors`), and the spell being cast. Both players' are public. */
+  function turnStatus() {
+    if (!slim() || game.phase === 'over') return ui.turn(null);
+    const can = actors(game).map((id) => cardName(game, locate(game, id).card.key)), now = casting();
+    ui.turn([
+      ['Prepare', game.used.prep ? 'Used' : 'Unused', game.used.prep],
+      ['Can act', can.join(', ') || 'No creature', !can.length],
+      ...(now ? [['Casting', now]] : []),
+    ]);
   }
   /** One line of guidance, only when the situation is not obvious. */
   function hint() {
@@ -114,13 +137,36 @@ try {
     else if (note) text = note;                                               // a line about what just happened wins over guidance for a moment
     else if (botsTurn()) text = `${name()}’s turn`;
     else if (!text && game.phase === 'chain' && !input.sel) { const head = game.players[game.turn].chain[0], next = game.castList?.[game.echo ?? 0], again = head?.key === 'encore' && next ? { ...head, key: next } : null;      // an Encore casts every spell before it again, one at a time (Warlock mode, round 4)
-      const say = (c) => (c.key === 'shadow' ? 'Shadow Step: drag one of your attackers onto what it attacks, or Skip.' : c.key === 'summoned' ? 'Summoned Knight: drag it onto what it attacks, or onto your side to enter without attacking, or Skip.' : c.key === 'behind' ? 'Behind You hits every unguarded creature, yours too.' : `${CARDS[c.key].name} is up.`);
-      text = head ? (again ? `Encore casts ${CARDS[again.key].name} again. ${again.key === 'shadow' || again.key === 'behind' ? say(again) : ''}`.trim() : head.key === 'encore' ? 'Encore has nothing before it to cast: Skip.' : head.key === 'finders' && !legalMoves(game).some((m) => m.type === 'finders') ? 'Finders Keepers only takes when it is third: Skip.' : say(head)) : ''; }
+      if (slim()) { text = slimCasting(head, again); }
+      else {
+      const say = (c) => (c.key === 'shadow' ? 'Shadow Step: drag one of your attackers onto what it attacks, or Skip.' : c.key === 'summoned' ? 'Summoned Knight: drag it onto what it attacks, or onto your side to enter without attacking, or Skip.' : c.key === 'behind' ? 'Behind You hits every unguarded creature, yours too.' : `${cardName(game, c.key)} is up.`);
+      text = head ? (again ? `Encore casts ${cardName(game, again.key)} again. ${again.key === 'shadow' || again.key === 'behind' ? say(again) : ''}`.trim() : head.key === 'encore' ? topEncore() : head.key === 'finders' && !legalMoves(game).some((m) => m.type === 'finders') ? 'Finders Keepers only takes when it is third: Skip.' : say(head)) : ''; } }
     else if (!text && (text = v2Warning())) { /* Warlock V2: the release preview, or check */ }
-    else if (!text && isWarlockMode(modeOf(game)) && game.phase === 'play' && game.turn === viewer && !game.used.chain && game.players[viewer].chain.length && !caster(game, viewer)) text = game.players[viewer].field.some((c) => c.key === 'warlock') ? 'Your Warlock is spent: Recover readies it, then it can release your Chain.' : 'Deploy your Warlock to release your Chain.';
+    else if (!text && isWarlockMode(modeOf(game)) && game.phase === 'play' && game.turn === viewer && !game.used.chain && game.players[viewer].chain.length && !caster(game, viewer)) text = slim() ? slimNoCaster() : game.players[viewer].field.some((c) => c.key === 'warlock') ? 'Your Warlock is spent: Recover readies it, then it can release your Chain.' : 'Deploy your Warlock to release your Chain.';
     else if (!text && game.phase === 'bonus') text = 'Attack again, or Skip.';
-    else if (!text && game.phase === 'discard') text = 'You hold more cards than you started with: drag one onto your discard pile.';      // Warlock V2: the hand limit, one card at a time
     ui.hint(text, { prompt: !!note || !!tutor || (!anim && !botsTurn()) });              // what just happened, and what to tap next, stand out in the middle of the table; "Opponent's turn" stays in the corner
+  }
+  /** Warlock-Slim: what the spell being cast asks for. Skip is always there, and ready creatures may act first. */
+  /** Warlock V2: an Encore at the top of the Chain repeats this turn's last Field attack (the engine offers it as a Shadow Step move with that attacker). */
+  function topEncore() {
+    const m = legalMoves(game).find((x) => x.type === 'shadow');
+    if (m) return `Encore: your ${cardName(game, locate(game, m.attackerId).card.key)} attacks again, free. Drag it onto what it attacks, or Skip.`;
+    return isV2Mode(modeOf(game)) ? 'Encore repeats your last Field attack this turn. There was none (or that creature is gone): Skip.' : 'Encore has nothing before it to cast: Skip.';
+  }
+  function slimCasting(head, again) {
+    if (!head) return '';
+    const moves = legalMoves(game), c = again ?? head, name = cardName(game, c.key), lead = again ? `Encore casts ${name} again` : `Casting ${name}`;
+    const spells = moves.some((m) => !['attack', 'deploy', 'recover', 'reguard', 'skip'].includes(m.type));
+    if (!spells) return `${lead}: it has nothing to do now. Act first, or Skip.`;
+    if (head.key === 'encore' && !again) return topEncore();
+    const how = c.key === 'shadow' ? 'drag one of your attackers onto what it attacks' : c.key === 'summoned' ? 'drag it onto what it attacks, or onto your side' : c.key === 'behind' ? 'press Behind You to hit every unguarded creature, yours too' : again ? 'drag the Encore onto its target' : 'drag it onto its target';
+    return `${lead}: ${how}, or Skip.`;
+  }
+  /** Warlock-Slim: spells are prepared and no Warlock can cast them now. */
+  function slimNoCaster() {
+    const moves = legalMoves(game), mine = game.players[viewer];
+    if (mine.field.some((c) => c.key === 'warlock')) return moves.some((m) => m.type === 'recover') ? 'Your Warlock is spent: Recover readies it to cast your prepared spells.' : '';
+    return moves.some((m) => m.type === 'deploy' && locate(game, m.cardId)?.card.key === 'warlock') ? 'Deploy your Warlock to cast your prepared spells.' : '';
   }
   /** Show the game as it is now. `animate` plays the motion of the move that led here (its events); otherwise cards are simply put in place. */
   function sync({ snap = false, animate = false } = {}) {
@@ -128,36 +174,48 @@ try {
     const view = viewFor(game, viewer), all = anim || game.phase === 'over' || botsTurn() ? [] : legalMoves(game), moves = tutor ? tutor.allowed(game, all) : all;      // the story offers only the moves it teaches
     if (tutor) ui.lesson(tutor.banner(game));
     ui.cont(tutor?.telling(game) && !paused ? () => { tutor.next(game); sync(); } : null);      // Learn to play: a line to read waits for Continue (the opponent waits too)
-    scene.show(view, viewer, { snap, gather, held: gatherHeld, events: animate ? view.events : null }); input.setContext({ view, moves, seat: viewer });
-    ui.buttons(input.buttons); hint();
-    if (!animate && modeOf(game) === 'warlock2' && game.phase !== 'over' && !botsTurn() && heartThreats(game, viewer).length) scene.flash(game.players[viewer].hearts[0].id);      // Warlock V2: check, as a glow on your Heart guide.set(!!tutor && !paused && (moves.length > 0 || tutor.telling(game)));
+    scene.show(view, viewer, { snap, gather, held: gatherHeld, events: animate ? view.events : null }); input.setContext({ view, moves, seat: viewer, actors: moves.length && slim() ? actors(game) : [] });
+    buttons(); turnStatus(); hint();
+    if (!animate && isV2Mode(modeOf(game)) && game.phase !== 'over' && !botsTurn() && heartThreats(game, viewer).length) scene.flash(game.players[viewer].hearts[0].id);      // Warlock V2: check, as a glow on your Heart guide.set(!!tutor && !paused && (moves.length > 0 || tutor.telling(game)));
     document.title = anim ? 'Field + Chain · Animation board' : `Field + Chain · ${watch ? `Bot ${game.turn + 1}` : botsTurn() ? 'Opponent' : 'Your'} turn`;
     window.fc = { game, viewer, view, scene, input };
     clearTimeout(botTimer); clearTimeout(autoTimer);
     // Behind You has no choice in it (it hits every unguarded creature), so when it reaches the head of a Chain it plays itself, after a beat so it can be seen coming up.
-    const behind = !anim && !botsTurn() && game.phase === 'chain' && moves.find((m) => m.type === 'behind');
+    const behind = !anim && !slim() && !botsTurn() && game.phase === 'chain' && moves.find((m) => m.type === 'behind');
     if (behind) autoTimer = setTimeout(() => { if (!paused && game.phase === 'chain' && !botsTurn()) { const m = legalMoves(game).find((x) => x.type === 'behind'); if (m) play(m); } }, 850 * Math.max(0.4, scene.fx.k) + scene.fx.remaining * 1000);
     // A beat before the bot acts, after the last move has finished playing, so each move can be followed.
     if (botsTurn()) botTimer = setTimeout(botMove, (botMoves++ ? 380 : 650) * Math.max(0.4, scene.fx.k) + scene.fx.remaining * 1000 + (tutor ? 1400 : 0));       // in Learn to play, a longer beat so "The opponent's turn" can be read
   }
-  function botMove() {
-    if (paused || !botsTurn() || !bots[game.turn]) return;
-    play(bots[game.turn].move(game));
+  /** The bot thinks off the page's thread (botclient.js), so the table keeps moving; its move is played only if the position it was asked about still stands. */
+  async function botMove() {
+    if (paused || !botsTurn() || !bots) return;
+    const asked = game, from = bots;
+    const live = () => bots === from && game === asked && !paused && botsTurn();
+    try { const move = await from.move(asked); if (live()) play(move); } catch (e) { console.error(e); if (watch && live()) endWatch(`Stopped: ${botName(game.turn)} failed`); }
+  }
+  /** Put a new game's opponents in place of the last one's (its thread, and anything it was thinking about, is dropped). */
+  const seatBots = (next) => { bots?.stop?.(); bots = next; };
+  /** Bot vs Bot is over (won, or stopped with no winner): finish the log, keep it in the history and show the result. */
+  function endWatch(text) {
+    clearTimeout(botTimer); paused = true;
+    log.finish(game); remember();
+    overTimer = setTimeout(() => ui.watchOver(text, log.text(), logFile(), { onHistory: showHistory, onNew: chooseWatch, onTitle: toTitle }), 900 * scene.fx.k + 200);
   }
   function play(move) {
     const before = game.turn, was = game;
     game = apply(game, move);
-    if (log) { log.move(was, move, game); if (game.phase === 'over') { log.finish(game); remember(); } }
+    if (log) { log.move(was, move, game); guard.moved(game); }
     if (rec) { rec.move(was, move, game); if (game.phase === 'over') rec.finish(game); keepRecord(); }
     if (game.turn !== before) botMoves = 0;
     if (tutor) { tutor.played(was, move, game); if (tutor.done(game)) { storyComplete(); return; } }
     if (game.phase === 'over') {
-      sync({ animate: true }); if (watch) { overTimer = setTimeout(() => ui.watchOver(`${PROFILES[botIds[game.winner]].name} (Bot ${game.winner + 1}) wins`, log.text(), logFile(), { onHistory: showHistory, onNew: chooseWatch, onTitle: toTitle }), 900 * scene.fx.k + 200); return; }
-      const text = watch ? `${PROFILES[botIds[game.winner]].name} (Bot ${game.winner + 1}) wins` : hotseat ? `Player ${game.winner + 1} wins` : game.winner === HUMAN ? 'You win' : 'You lose';
+      sync({ animate: true }); if (watch) { endWatch(`${botName(game.winner)} wins`); return; }
+      const text = hotseat ? `Player ${game.winner + 1} wins` : game.winner === HUMAN ? 'You win' : 'You lose';
       overTimer = setTimeout(() => ui.won(text, { onAgain: () => { seed += 1; start(); }, onTitle: toTitle, log: rec?.partial() ?? null, file: recId && gameFileName(recId) }), 900 * scene.fx.k + 200); return;     // a moment for the last blow to be seen
     }
     if (hotseat && game.turn !== before && fixedSeat === null) { viewer = game.turn; input.enabled = false; ui.cover(viewer); sync({ snap: true }); return; }
     sync({ animate: true });
+    if (watch && game.turnNumber !== was.turnNumber) { const stop = guard.turn(game); if (stop) endWatch(`No winner: ${stop.reason === 'turn-limit' ? 'the match ran too long' : 'the match stalled'}`); }
   }
   function start() {
     tutor = null; ui.lesson(null); ui.cont(null); guide.set(false);
@@ -167,9 +225,9 @@ try {
     const tried = SCENARIOS.find((x) => x.id === params.get('try'));
     if (tried) { game = build(tried); const first = stepMove(game, tried.steps[0]); if (first?.type === 'release') game = apply(game, first); }
     viewer = fixedSeat ?? (hotseat ? game.turn : HUMAN);
-    bots = watch ? botIds.map((id, seat) => makeBot(PROFILES[id], seat, seed * 2 + seat)) : [null, makeBot(PROFILES[profileId], BOT, seed)];
-    if (watch) ui.historyButton(showHistory);
-    log = watch ? new MatchLog(`seed=${seed} p0=${botIds[0]} p1=${botIds[1]}${mode === DEFAULT_MODE ? '' : ` mode=${mode}`}`) : null;
+    seatBots(createBots(watch ? botIds.map((profileId, seat) => ({ profileId, seat, seed: seed * 2 + seat })) : [null, { profileId, seat: BOT, seed }]));
+    log = watch ? new MatchLog(`seed=${seed} p0=${botIds[0]} p1=${botIds[1]} mode=${mode} ${BOT_VERSION}`) : null;
+    guard = watch ? turnGuard() : null; guard?.turn(game);
     startRecord();
     ui.clearWin(); ui.closePanels(); ui.menuButton(true); paused = false; input.enabled = true;
     if (plies || tried) sync({ snap: true }); else { scene.clear(); sync({ animate: true }); }       // a new game is dealt: the opening hands are drawn
@@ -178,7 +236,7 @@ try {
   /** Learn to play: one pretend game against a rival (tutorial.js). The rival plays the story's script; only the moves the story teaches are offered. */
   function startStory() {
     clearTimeout(botTimer); clearTimeout(autoTimer); clearTimeout(overTimer); clearTimeout(noteTimer); note = ''; botMoves = 0; gather = gatherHeld = null; music.game(); scene.sound.play('shuffle');
-    tutor = new Tutor(STORY); game = buildLesson(STORY); viewer = HUMAN; bots = [null, tutor.foe()]; log = null; rec = null;
+    tutor = new Tutor(STORY); game = buildLesson(STORY); viewer = HUMAN; const foe = tutor.foe(); seatBots({ move: async (g) => foe.move(g) }); log = null; rec = null;
     ui.hideTitle(); ui.clearWin(); ui.closePanels(); ui.menuButton(true); paused = false; input.enabled = true;
     scene.fx.flush(); scene.clear(); sync({ animate: true });       // as a game is dealt: the opening hands are drawn (buildLesson gives the draw events)
   }
@@ -202,7 +260,7 @@ try {
       onStart: (id) => { profileId = id; start(); },
       onLearn: () => startStory(),
       dev: [
-        ['Watch two bots', () => { location.search = '?vs=bots'; }, 'Pick a level for each side'],
+        ['Watch two bots', () => { location.search = '?vs=bots'; }, 'Any game mode, a bot for each side'],
         ['Animation board', () => { location.search = '?vs=anim'; }, 'Replay every effect on a set board'],
         ['Sound lab', () => { location.href = './sounds.html'; }, 'Hear and pick the card sounds'],
         ['Two players, one screen', () => { location.search = '?vs=hotseat'; }, 'Pass the device between turns'],
@@ -213,7 +271,7 @@ try {
   function toTitle() {
     if (anim || watch || hotseat || params.has('bot') || params.has('learn') || plies) { location.search = ''; return; }
     clearTimeout(botTimer); clearTimeout(autoTimer); clearTimeout(overTimer); clearTimeout(noteTimer); note = ''; paused = false;
-    tutor = null; ui.lesson(null); ui.cont(null); guide.set(false); ui.clearWin(); bots = [];
+    tutor = null; ui.lesson(null); ui.cont(null); guide.set(false); ui.clearWin(); seatBots(null);
     scene.fx.flush(); scene.clear(); input.enabled = true; gather = gatherHeld = null;
     game = newGame(seed); viewer = HUMAN; sync({ snap: true }); choose();
   }
@@ -226,7 +284,7 @@ try {
     if (anim) items.push(['Leave to title', toTitle]);
     else {
       if (tutor) items.push(['Start over', () => { ui.closePanels(); startStory(); }, 'Learn to play from the beginning']);
-      else if (watch) items.push(['New match', () => { ui.closePanels(); chooseWatch(); }], ['History', () => { ui.closeMenu(); showHistory(); }]);
+      else if (watch) items.push(['Next deal', () => { ui.closePanels(); seed += 1; startWatch(); }, 'Same bots and mode'], ['New match', () => { ui.closePanels(); chooseWatch(); }, 'Change the bots or mode'], ['History', () => { ui.closeMenu(); showHistory(); }]);
       else items.push(['New deal', () => { ui.closePanels(); seed += 1; start(); }, 'Same opponent']);
       if (!watch) items.push(['Game log', () => { ui.closeMenu(); showGames(); }, 'Every move of your games, kept here']);
       items.push(['Leave to title', () => (game.phase === 'over' ? toTitle() : ui.confirm('Leave this game?', 'Leave', 'Stay', toTitle))]);
@@ -261,22 +319,41 @@ try {
     ui.history(entries.map((e) => ({ title: e.title, sub: `${new Date(e.at).toLocaleString()} · seed ${e.seed} · ${e.result} · ${e.turns} turns`, log: e.log, file: gameFileName(e.id) })),
       { onClear: () => clearGames(), heading: 'Your games', empty: 'No games yet. Each move is written down as you play.' });
   }
-  // Bot vs Bot history: every finished game's log is kept in this browser (newest first, the last 40).
+  // Bot vs Bot history: every match played to its end (or stopped) keeps its log in this browser (newest first, the last 40).
   const HKEY = 'fc-history';
   const entries = () => { try { return JSON.parse(localStorage.getItem(HKEY)) || []; } catch { return []; } };
-  const logFile = () => `fc-${botIds[0]}-vs-${botIds[1]}-seed${seed}.txt`;
+  const fileName = (e) => `fc-${e.mode ? `${e.mode}-` : ''}${e.bots[0]}-vs-${e.bots[1]}-seed${e.seed}.txt`;
+  const logFile = () => fileName({ mode, bots: botIds, seed });
   function remember() {
-    const e = { seed, bots: botIds, winner: game.winner, turns: game.turnNumber, at: Date.now(), log: log.text() };
+    const e = { seed, mode, bots: [...botIds], winner: game.winner, turns: game.turnNumber, at: Date.now(), log: log.text() };
     try { localStorage.setItem(HKEY, JSON.stringify([e, ...entries()].slice(0, 40))); } catch { /* storage may be unavailable */ }
   }
+  /** The past bot matches. A match in progress waits while the list is open. */
   function showHistory() {
-    const name = (id) => PROFILES[id].name;
-    ui.history(entries().map((e) => ({ title: `${name(e.bots[0])} vs ${name(e.bots[1])}`, sub: `${new Date(e.at).toLocaleString()} · seed ${e.seed} · ${e.winner === null ? 'no winner' : `Bot ${e.winner + 1} wins`} · ${e.turns} turns`, log: e.log, file: `fc-${e.bots[0]}-vs-${e.bots[1]}-seed${e.seed}.txt` })), { onClear: () => { try { localStorage.removeItem(HKEY); } catch { /* storage may be unavailable */ } } });
+    const running = !paused && !ui.onTitle;
+    if (running) { paused = true; clearTimeout(botTimer); }
+    const name = (id) => PROFILES[id]?.name ?? id;
+    const list = entries().map((e) => ({
+      title: `${name(e.bots[0])} vs ${name(e.bots[1])}`,
+      sub: [new Date(e.at).toLocaleString(), MODES[e.mode]?.name, `seed ${e.seed}`, e.winner === null ? 'no winner' : `Bot ${e.winner + 1} wins`, `${e.turns} turns`].filter(Boolean).join(' · '),
+      log: e.log, file: fileName(e),
+    }));
+    ui.history(list, { onClear: () => { try { localStorage.removeItem(HKEY); } catch { /* storage may be unavailable */ } }, onClose: () => { if (running) { paused = false; sync(); } } });
   }
-  /** Bot vs Bot: pick a level for each seat, then watch. */
+  /** Bot vs Bot: pick the game mode and a bot for each seat, then watch. */
   function chooseWatch() {
-    ui.clearWin(); ui.closePanels(); seed += 1; music.menu(); ui.historyButton(showHistory);
-    ui.chooseBots(PROFILES, botIds, (ids) => { location.search = `?vs=bots&bot0=${ids[0]}&bot1=${ids[1]}&seed=${seed}${mode === DEFAULT_MODE ? '' : `&mode=${mode}`}`; });
+    clearTimeout(botTimer); clearTimeout(overTimer); paused = true; ui.clearWin(); ui.closePanels(); seed += 1; music.menu();
+    ui.chooseBots({
+      profiles: PROFILES, modes: MODES, bots: botIds, mode, onHistory: showHistory, onBack: toTitle,
+      onStart: (ids, chosen) => { botIds.splice(0, 2, ...ids); mode = chosen; startWatch(); },
+    });
+  }
+  /** Start the match that is picked, and put it in the address so a reload (or a shared link) plays the same one. */
+  function startWatch() {
+    const q = new URLSearchParams(location.search);
+    for (const [k, v] of [['vs', 'bots'], ['mode', mode], ['bot0', botIds[0]], ['bot1', botIds[1]], ['seed', seed]]) q.set(k, v);
+    history.replaceState(null, '', `?${q}`);
+    scene.fx.flush(); start();
   }
   /** The animation board: a made-up position (animboard.js), and a script of real moves that plays on it; then the board is set out again. */
   let animTimer = null, animRun = 0, animMenu = null;
@@ -312,7 +389,7 @@ try {
   }, { capture: true });
   addEventListener('keydown', (e) => {
     if (ui.panelOpen || ui.onTitle) return;
-    if ((e.key === 'n' || e.key === 'N') && !tutor) { seed += 1; start(); }
+    if ((e.key === 'n' || e.key === 'N') && !tutor) { seed += 1; if (watch) startWatch(); else start(); }
     if (e.key === ' ' && scene.fx.busy) { e.preventDefault(); scene.fx.flush(); scene.settle(0.6); }       // Space: skip what is playing
   });
 
@@ -320,6 +397,8 @@ try {
   else if (watch && params.has('bot0') && params.has('bot1')) start(); else if (watch) { game = newGame(seed); viewer = fixedSeat ?? 0; sync({ snap: true }); chooseWatch(); }
   else if (params.has('learn')) { game = newGame(seed); startStory(); }
   else if (hotseat || params.has('bot') || plies) start(); else { game = newGame(seed); viewer = HUMAN; sync({ snap: true }); choose(); }
+  // A game that starts straight from the address has no title or chooser to lift the black loading screen (index.html), so it is lifted here.
+  if (!ui.onTitle) document.getElementById('boot')?.remove();
 } catch (e) {
   document.body.append(Object.assign(document.createElement('pre'), { textContent: String(e.message || e), style: 'color:#ece2bd;padding:16px' }));
   throw e;

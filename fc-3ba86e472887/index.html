@@ -47,21 +47,9 @@
   /* Before a game: the title and the opponents. */
   .start { position: fixed; inset: 0; z-index: 6; background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; }
   .start[hidden] { display: none; }
-  .title { display: flex; align-items: center; gap: 22px; }
-  .title .name { font-size: clamp(28px, 5vw, 52px); letter-spacing: .26em; text-transform: uppercase; white-space: nowrap; }
-  .title .rule { width: clamp(30px, 8vw, 120px); height: 7px; border-top: 1px solid var(--cream); border-bottom: 1px solid var(--cream); }
   .start .k { margin-bottom: 6px; }
-  .list { display: flex; flex-direction: column; gap: 14px; align-items: stretch; width: min(320px, 80vw); }
-  .list .btn { padding: 14px 24px; }
-  .list .btn.last { filter: drop-shadow(0 0 7px rgba(255, 224, 138, .45)); }
-  .list .btn.sel { color: #fff; filter: drop-shadow(0 0 4px #ffe08a) drop-shadow(0 0 12px rgba(255, 224, 138, .8)); }
-  .list .btn.sel .g { color: #ffe08a; }
-  .pick { font-size: 18px; letter-spacing: .12em; text-transform: uppercase; color: #ffe08a; min-height: 1.4em; }
   .btn.sm { font-size: 12px; padding: 8px 14px; }
   .row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
-  .tabbtn { position: fixed; left: max(18px, env(safe-area-inset-left)); bottom: calc(max(12px, env(safe-area-inset-bottom)) + 46px); z-index: 2; background: none; border: 0; padding: 4px 2px; font: inherit; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--cream); opacity: .6; cursor: pointer; }
-  .tabbtn:hover { opacity: 1; }
-  .tabbtn[hidden] { display: none; }
   .hist { position: fixed; inset: 0; z-index: 8; background: rgba(0,0,0,.94); display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 28px 16px; overflow: auto; box-sizing: border-box; }
   .hist[hidden] { display: none; }
   .hist .items { width: min(720px, 100%); display: flex; flex-direction: column; gap: 10px; }
@@ -126,7 +114,7 @@
   .rt-pair { display: grid; grid-template-columns: 1fr auto 1fr; align-items: stretch; gap: calc(var(--u) * 1.2); }
   .rt-amp { align-self: center; font-weight: 700; font-size: calc(var(--u) * 5); color: var(--rc-gold); }
   .rt-act { border: calc(var(--u) * .55) solid var(--c); padding: calc(var(--u) * 1.6) calc(var(--u) * 1.8); }
-  .rt-act.rt-field { --c: var(--rc-field); } .rt-act.rt-chain { --c: var(--rc-chain); }
+  .rt-act.rt-field, .rt-act.rt-prepare { --c: var(--rc-field); } .rt-act.rt-chain, .rt-act.rt-acting { --c: var(--rc-chain); }
   .rt-act .rt-head { color: var(--c); font-size: calc(var(--u) * 3.9); padding-bottom: calc(var(--u) * 1.2); margin-bottom: calc(var(--u) * 1.2); border-bottom: 1px solid color-mix(in srgb, var(--c) 45%, transparent); }
   .rt-act ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: calc(var(--u) * 1.4); }
   .rt-act li { position: relative; padding-left: calc(var(--u) * 2.4); font-size: calc(var(--u) * 3.3); line-height: 1.22; }
@@ -182,6 +170,14 @@
   /* What to tap next, during an exchange: a banner across the table's middle line, where the eye already is, framed like the buttons. */
   .hint.prompt { top: var(--table-mid, 50%); left: 50%; transform: translate(-50%, -50%); max-width: min(calc(100vw - 2 * var(--table-left, 40px) - 56px), 76vw, 640px); text-align: center; font-size: 19px; line-height: 1.3; padding: 10px 22px; color: #fff8dc; background: rgba(6, 5, 8, .92); border: 1px solid rgba(236, 226, 189, .6); box-shadow: 0 0 0 3px rgba(6, 5, 8, .92), 0 6px 24px rgba(0, 0, 0, .7); }
 
+  /* Warlock-Slim: the turn as it stands (preparation, who can act, the spell being cast), in the right column under the Menu button. */
+  .turnbox { position: fixed; right: var(--side-r); top: calc(var(--table-mid, 50vh) + 62px); width: var(--side-w); z-index: 2; pointer-events: none; text-align: center; font-size: 13px; line-height: 1.35; color: #fff8dc; text-shadow: 0 0 6px #000; }
+  .turnbox[hidden] { display: none; }
+  .turnbox .k { margin-top: 10px; font-size: 10px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; color: #d9a441; }
+  .turnbox .v.off { opacity: .55; }
+  html.phone:not(.portrait) .turnbox { top: max(4px, env(safe-area-inset-top)); right: auto; left: max(6px, env(safe-area-inset-left)); width: auto; max-width: 18vw; text-align: left; font-size: 10px; }
+  html.phone:not(.portrait) .turnbox .k { margin-top: 3px; font-size: 8px; }
+
   .cover, .over { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; }
   .cover { background: #000; z-index: 5; cursor: pointer; }
   .over { z-index: 4; background: rgba(0,0,0,.55); }
@@ -216,6 +212,9 @@
   @keyframes t-deal { from { opacity: 0; translate: 0 40%; } }
   .tcard img { display: block; width: 100%; height: 100%; filter: drop-shadow(0 12px 18px rgba(0, 0, 0, .85)); transition: transform .18s ease; }
   .tcard:hover img { transform: translateY(-7%) scale(1.04); }
+  /* Bot vs Bot's chooser: the title's layout with one selector more and no card fan, closed up so it fits a short screen. */
+  .tbody.watch { gap: clamp(8px, 2vh, 22px); }
+  .tbody.watch .tname { font-size: clamp(26px, 4.4vw, 56px); }
   .tpick { display: flex; flex-direction: column; align-items: center; gap: 4px; }
   .tpick .k { margin: 0; font-size: 12px; }
   .sel { display: flex; align-items: center; gap: 10px; }
@@ -324,7 +323,6 @@
   html.phone:not(.portrait) .lesson { top: max(4px, env(safe-area-inset-top)); left: max(6px, env(safe-area-inset-left)); padding: 5px 12px 6px; max-width: 30vw; }
   html.phone:not(.portrait) .lesson .lk { font-size: 9px; letter-spacing: .18em; }
   html.phone:not(.portrait) .lesson .lg { font-size: 13px; white-space: normal; }
-  html.phone:not(.portrait) .tabbtn { bottom: max(8px, env(safe-area-inset-bottom)); left: max(10px, env(safe-area-inset-left)); }
   /* Panels, covers and the result: fit the short screen, and scroll rather than spill. */
   html.phone:not(.portrait) .layer { padding: 8px; align-items: safe center; overflow-y: auto; }
   html.phone:not(.portrait) .pin { gap: 10px; padding: 18px 20px 14px; }
@@ -346,6 +344,9 @@
   html.phone:not(.portrait) .tmain { flex-direction: row; gap: 12px; }
   html.phone:not(.portrait) .btn.go { min-width: 0; font-size: 13px; padding: 11px 20px; }
   html.phone:not(.portrait) .tframe .orn.top { top: -2px; }
+  html.phone:not(.portrait) .tbody.watch { gap: 3px; padding: 8px 16px; }
+  html.phone:not(.portrait) .tbody.watch .tname { font-size: 20px; }
+  html.phone:not(.portrait) .tbody.watch .sel .sub { display: none; }
 </style>
 <script type="importmap">{ "imports": { "three": "./web/node_modules/three/build/three.module.js" } }</script>
 </head>
@@ -363,6 +364,6 @@
     setTimeout(done, 6000);
   })();
 </script>
-<script type="module" src="./web/src/main.js?v=2fb88f2"></script>
+<script type="module" src="./web/src/main.js?v=d73f4a3"></script>
 </body>
 </html>

@@ -8,9 +8,9 @@
  * ({ x, y, z, yaw, spin, scale, face, dim }); a card that is `held` at a pose goes there, and is handed back to its place when the hold is released.
  */
 import * as THREE from 'three';
-import { CARDS } from '../../src/index.js?v=2fb88f2';
-import { SPRING } from './card.js?v=2fb88f2';
-import { handSpot, deckSpot } from './layout.js?v=2fb88f2';
+import { CARDS, cardName } from '../../src/index.js?v=d73f4a3';
+import { SPRING } from './card.js?v=d73f4a3';
+import { handSpot, deckSpot } from './layout.js?v=d73f4a3';
 
 const mix = (a, b, u) => { const o = { ...b }; for (const k of ['x', 'y', 'z', 'spin', 'scale', 'face']) o[k] = (a[k] ?? 0) + ((b[k] ?? 0) - (a[k] ?? 0)) * u; return o; };
 const moved = (a, b) => ['x', 'y', 'z', 'spin', 'face'].some((k) => Math.abs((a[k] ?? 0) - (b[k] ?? 0)) > 0.05) || !!a.dim !== !!b.dim;
@@ -20,7 +20,7 @@ const READ = 0.35;           // a spell that is not yours, or that moves another
 const HOLD = 0.85;           // how long the card a Kiss or a Shift takes is held up beside the spell before it goes
 const LAND = 0.38;           // how long after a card sets off from the hand it has come down in its place
 /** A rough stand-in for a device's colour where the art is not loaded (the tests); on the table the colour is read from the card's own frame. */
-const TINT = { portal: '#c99be8', lantern: '#c8f08c', resolve: '#ffe066', fireball: '#ff8a3c', behind: '#9b86e0', shift: '#7fd3e6', kiss: '#f08fc0', shadow: '#9a7fd0', heart: '#e86a7a', angel: '#f2efe6', magicangel: '#c9b8ff' };   // used only where the card art has no frame colour (tests)
+const TINT = { portal: '#c99be8', lantern: '#c8f08c', resolve: '#ffe066', fireball: '#ff8a3c', behind: '#9b86e0', shift: '#7fd3e6', kiss: '#f08fc0', shadow: '#9a7fd0', heart: '#e86a7a', angel: '#f2efe6', avengingangel: '#f2efe6', magicangel: '#c9b8ff' };   // used only where the card art has no frame colour (tests)
 const GOLD = '#ffd27a', KISS = '#ff7eb6';
 /** A CSS hex colour taken `k` of the way to black. */
 const darken = (hex, k) => '#' + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * (1 - k)).toString(16).padStart(2, '0')).join('');
@@ -291,8 +291,8 @@ export class Fx {
           if (e.p === viewer && n.key) this.flip(e.id, at, 0.3, null, n.key);
           break;
         }
-        case 'limit': { const mine = e.p === viewer; this.at(0.15, () => sc.say?.(mine ? 'You hold more cards than you started with: discard down.' : 'They hold too many cards and discard down.')); break; }      // Warlock V2: the hand limit
-        case 'deploy': case 'wind': case 'summon': case 'discard': {      // summon: Warlock V2's Summoned Knight goes from the Chain into play, like a deploy; discard: a hand card goes face up onto its owner's pile (the hand limit)
+        case 'full': { const mine = e.p === viewer; this.at(0.15, () => sc.say?.(mine ? 'Your hand is full: no draw this turn.' : 'Their hand is full: no draw.')); break; }      // Warlock V2 (7 Dec 2026): the hand limit skips the draw
+        case 'deploy': case 'wind': case 'summon': {      // summon: Warlock V2's Summoned Knight goes from the Chain into play, like a deploy
           const n = next.get(e.id); if (!n) break;
           let from;
           if (sc.cards.has(e.id)) from = live(e.id);
@@ -323,10 +323,10 @@ export class Fx {
           this.sound(sc.cards.has(e.id) ? 'grab' : 'flip', t + (sc.cards.has(e.id) ? 0 : 0.14), show);
           this.path(e.id, [[0, 'live'], [t, show]]);
           caster = { id: e.id, ready: t + 0.3 + (takes || theirs ? READ : 0), end: t + 0.42, show, p: e.p };
-          if (theirs) this.at(t, () => sc.say?.(`Opponent casts ${CARDS[e.spell]?.name ?? 'a spell'}.`));
+          if (theirs) this.at(t, () => sc.say?.(`Opponent casts ${cardName(view, e.spell) ?? 'a spell'}.`));
           break;
         }
-        case 'bind': { const n = next.get(e.id); if (n?.key) this.at(t + 0.5, () => sc.say?.(`${CARDS[n.key].name} is held: it can’t be readied while the Jailer is in play.`)); break; }      // Warlock V2
+        case 'bind': { const n = next.get(e.id); if (n?.key) this.at(t + 0.5, () => sc.say?.(`${cardName(view, n.key)} is held: it can’t be readied while the Jailer is in play.`)); break; }      // Warlock V2
         case 'fireball': case 'shift': case 'rally': case 'kiss': case 'recall': case 'shadow': case 'finders': {
           if (!caster) break;
           const r = caster.ready, a = { x: caster.show.x, y: 0.6, z: caster.show.z };
@@ -345,7 +345,7 @@ export class Fx {
             sc.lastGather = null;
             if (key) {                                                // the line that confirms what was taken (for your own Kiss too: the pick is over once it shows)
               const whose = e.from === viewer ? 'your' : 'their', where = e.zone === 'chain' ? 'Chain' : 'discard pile';
-              this.at(r, () => sc.say?.(`Witch’s Kiss takes ${CARDS[key].name} from ${whose} ${where}.`));
+              this.at(r, () => sc.say?.(`Witch’s Kiss takes ${cardName(view, key)} from ${whose} ${where}.`));
             }
           } else if (e.t === 'shadow') {
             // The attacker is called out as the spell is held up; its attack follows (the `attack` events after this one), timed from the moment the spell is ready.
@@ -354,12 +354,12 @@ export class Fx {
           } else if (e.t === 'recall') {
             const key = present(e.id, e.from, true);
             if (caster.took) this.unmake(caster.took, r + HOLD - 0.3, this.tint('shift'));
-            if (key) this.at(r, () => sc.say?.(`${caster.p === viewer ? 'Your' : 'Their'} Shift returns ${CARDS[key].name} to ${e.from === viewer ? 'your' : 'their'} hand.`));
+            if (key) this.at(r, () => sc.say?.(`${caster.p === viewer ? 'Your' : 'Their'} Shift returns ${cardName(view, key)} to ${e.from === viewer ? 'your' : 'their'} hand.`));
           } else if (e.t === 'finders') {
             // Warlock mode: the creature taken lights up, then crosses to its new side (the table puts it there), and a line says what was taken.
             this.glow(e.id, r); this.ring({ card: e.id }, r, { grow: 0.2, dur: 0.5 });
             const key = spot(e.id)?.key, mine = caster.p === viewer;
-            if (key) this.at(r, () => sc.say?.(`${mine ? 'Your' : 'Their'} Finders Keepers takes ${mine ? 'their' : 'your'} ${CARDS[key].name}.`));
+            if (key) this.at(r, () => sc.say?.(`${mine ? 'Your' : 'Their'} Finders Keepers takes ${mine ? 'their' : 'your'} ${cardName(view, key)}.`));
             caster.end = r + 0.5;
           } else if (e.t === 'shift') {
             // A Guardian is lifted off the card it guarded (which rings: it is no longer guarded), held up beside the Shift, and goes to its owner's hand.

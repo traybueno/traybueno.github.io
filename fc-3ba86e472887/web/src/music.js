@@ -1,5 +1,6 @@
 /**
  * The music: five tracks from web/assets/music, played with plain audio elements (the card sounds are in sound.js; the music has its own On/Off).
+ * The music is off every time the page loads and plays only once someone turns it On; the choice is not saved.
  * `menu()`: the start screen, Sacred Grove of the Sapphire Cascades first and always, fading in softly and looping until a game starts.
  * `game()`: a game has started: the menu track fades out and Church of Crystal Power fades in over it, then the other four (Sacred Grove included)
  * follow in a shuffled order, and all five again in a fresh shuffle after that. Tracks overlap and cross-fade into each other instead of cutting.
@@ -14,7 +15,6 @@ export const TRACKS = {
   pools: 'reflective-pools.mp3',
   rain: 'eternal-raindrops.mp3',
 };
-const KEY = 'fc-music';
 const FADE_IN = 2.5, FADE_OUT = 1.6, OVERLAP = 5;       // seconds: a track rising, the old one falling away on a change, and how long before a track's end the next begins
 
 /** A fresh shuffle of `ids`; if `avoid` is given the first one is never `avoid` (so a track is not heard twice in a row). */
@@ -27,7 +27,7 @@ export function shuffled(ids, avoid = null, rnd = Math.random) {
 
 export function createMusic({ volume = 0.22 } = {}) {
   const Audio_ = globalThis.Audio;
-  let on = (() => { try { return localStorage.getItem(KEY) !== 'off'; } catch { return true; } })();
+  let on = false;                                                              // muted on every load, until Music is set to On
   let mode = null, queue = [], current = null, el = null, blocked = false;
   const fading = new Set();                                                    // tracks on their way out
 
@@ -73,7 +73,7 @@ export function createMusic({ volume = 0.22 } = {}) {
   return {
     get on() { return on; },
     set on(v) {
-      on = !!v; try { localStorage.setItem(KEY, on ? 'on' : 'off'); } catch { /* storage may be unavailable */ }
+      on = !!v;
       if (!el) return;
       const a = el;
       if (on) a.play().then(() => { blocked = false; fade(a, volume, FADE_IN); }, () => { blocked = true; });

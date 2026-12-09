@@ -5,9 +5,9 @@
  * the result shown when the game is over. Plain DOM over the canvas.
  */
 
-import { createRefCard } from './refcard.js?v=2fb88f2';
-import { screenFrame, chainBackdrop, cardFan, ornament } from './title.js?v=2fb88f2';
-import { enterGame, leaveGame } from './phone.js?v=2fb88f2';
+import { createRefCard } from './refcard.js?v=d73f4a3';
+import { screenFrame, chainBackdrop, cardFan, ornament } from './title.js?v=d73f4a3';
+import { enterGame, leaveGame } from './phone.js?v=d73f4a3';
 
 /** `faceOf(key)` is the finished face of a card (the canvas the table's card is textured from), so the preview shows the same words. */
 export function createUI({ faceOf, onButton, onCoverDone, onMenu }) {
@@ -28,12 +28,13 @@ export function createUI({ faceOf, onButton, onCoverDone, onMenu }) {
   const download = (name, text) => { const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([text], { type: 'text/plain' })), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
   /** A small button that says "Copied ✓" for a moment after it copies `text()`. */
   const copyButton = (label, text) => { const b = button('sm', label); b.addEventListener('click', async () => { const ok = await copy(text()); b.querySelector('.t').textContent = ok ? 'Copied ✓' : 'Copy failed'; setTimeout(() => { b.querySelector('.t').textContent = label; }, 1400); }); return b; };
-  const lessonBox = el('div', 'lesson'), bar = el('div', 'bar'), hist = el('div', 'hist'), tab = el('button', 'tabbtn', 'History'), hint = el('div', 'hint'), cover = el('div', 'cover'), over = el('div', 'over'), start = el('div', 'start'), preview = el('div', 'preview');
+  const lessonBox = el('div', 'lesson'), bar = el('div', 'bar'), hist = el('div', 'hist'), hint = el('div', 'hint'), cover = el('div', 'cover'), over = el('div', 'over'), start = el('div', 'start'), preview = el('div', 'preview');
   const previewImg = el('img'); previewImg.alt = ''; previewImg.draggable = false; preview.append(el('div', 'pimg')); preview.firstChild.append(previewImg);
   const buttons = {};
   // On a phone the big copy stays up after a tap, so a tap on it puts it away (on a desktop it never takes the pointer).
   preview.addEventListener('pointerdown', (e) => { e.stopPropagation(); shown = null; preview.classList.remove('on', 'right'); });
-  for (const [name, label] of [['skip', 'Skip'], ['draw', 'Draw'], ['recover', 'Recover'], ['release', 'Release'], ['end', 'End Turn']]) {      // Draw: simple-tokyo, where drawing is a turn's one thing
+  // `attack` and `shadow`: Warlock-Slim asks which attack a drop meant; `behind`: there Behind You is cast by the player.
+  for (const [name, label] of [['attack', 'Attack'], ['shadow', 'Shadow Step'], ['behind', 'Behind You'], ['skip', 'Skip'], ['draw', 'Draw'], ['recover', 'Recover'], ['release', 'Release'], ['end', 'End Turn']]) {      // Draw: simple-tokyo, where drawing is a turn's one thing
     const b = button(name, label); b.hidden = true; b.addEventListener('click', () => onButton(name)); bar.append(b); buttons[name] = b;
   }
   // The one control in the corner during play: it opens the pause menu (Esc does too).
@@ -45,11 +46,12 @@ export function createUI({ faceOf, onButton, onCoverDone, onMenu }) {
   const cont = button('cont', 'Continue'); cont.hidden = true; bar.prepend(cont); let onCont = null;
   cont.addEventListener('click', () => onCont?.());
   addEventListener('keydown', (e) => { if (e.key === 'Enter' && !cont.hidden && layer.hidden && over.hidden) { e.preventDefault(); onCont?.(); } });
-  lessonBox.hidden = true; cover.hidden = true; over.hidden = true; start.hidden = true; hist.hidden = true; tab.hidden = true; tab.type = 'button'; hint.style.opacity = 0;
+  const turnBox = el('div', 'turnbox'); turnBox.hidden = true;
+  lessonBox.hidden = true; cover.hidden = true; over.hidden = true; start.hidden = true; hist.hidden = true; hint.style.opacity = 0;
   cover.addEventListener('pointerdown', () => { if (performance.now() - cover.shownAt > 350) { cover.hidden = true; onCoverDone(); } });
   const layer = el('div', 'layer'); layer.hidden = true;                             // the panels: one at a time, stacked so Back returns to the one before
   layer.addEventListener('pointerdown', (e) => { if (e.target === layer) panels.back(); });
-  document.body.append(preview, lessonBox, bar, hint, menuBtn, tab, cover, over, start, hist, layer, veil);
+  document.body.append(preview, turnBox, lessonBox, bar, hint, menuBtn, cover, over, start, hist, layer, veil);
   const refcard = createRefCard();                                                   // the reference card, small at the left edge
   let urls = {};
   const faceUrl = (key) => (urls[key] ??= faceOf(key).toDataURL());
@@ -178,8 +180,14 @@ export function createUI({ faceOf, onButton, onCoverDone, onMenu }) {
     },
     /** Is the title (or the bot chooser) up? */
     get onTitle() { return !start.hidden; },
-    /** Show the buttons for the moves that exist (an object of name -> move or null). */
-    buttons(avail) {
+    /** Warlock-Slim: the turn as it stands, `[[heading, text, dim?]]`, or null to hide it. */
+    turn(rows) {
+      turnBox.hidden = !rows; if (!rows) return;
+      turnBox.replaceChildren(...rows.flatMap(([k, v, off]) => [el('div', 'k', k), el('div', off ? 'v off' : 'v', v)]));
+    },
+    /** Show the buttons for the moves that exist (an object of name -> move or null). `labels` renames some of them (Warlock-Slim: Release reads Cast). */
+    buttons(avail, labels = {}) {
+      buttons.release.querySelector('.t').textContent = labels.release ?? 'Release';
       for (const [n, b] of Object.entries(buttons)) { b.hidden = !avail[n]; b.style.animationDelay = `${-(performance.now() % 1500)}ms`; }    // every button blinks in step
     },
     hint(text, { prompt = false } = {}) { hint.textContent = text || ''; hint.style.opacity = text ? 1 : 0; if (text) hint.classList.toggle('prompt', prompt); },      // `prompt`: what to tap next, shown as a banner on the table's middle line
@@ -190,19 +198,25 @@ export function createUI({ faceOf, onButton, onCoverDone, onMenu }) {
       if (key) { previewImg.src = faceUrl(key); refcard.classList.remove('open'); }      // the preview shows where the open reference card would be
       preview.classList.toggle('on', !!key);
     },
-    /** Bot against bot: pick a level for each seat (`pick` is [id0, id1]), then `onStart([id0, id1])`. */
-    chooseBots(profiles, pick, onStart) {
-      const title = el('div', 'title'); title.append(el('span', 'rule'), el('span', 'name', 'Bot vs Bot'), el('span', 'rule'));
-      const rows = el('div', 'list'), sel = [...pick], summary = el('div', 'pick'), names = () => sel.map((id) => profiles[id].name);
-      const show = () => { summary.textContent = `${names()[0]}  vs  ${names()[1]}`; };
-      [0, 1].forEach((seat) => {
-        const row = el('div', 'k', seat ? 'Bot 2' : 'Bot 1 (plays first)'), group = el('div', 'list');
-        const bs = Object.entries(profiles).map(([id, p]) => { const b = button('opp', p.name, null, true); const mark = () => b.classList.toggle('sel', id === sel[seat]); mark(); b.addEventListener('click', () => { sel[seat] = id; bs.forEach(([, x, m]) => m()); show(); }); return [id, b, mark]; });
-        group.append(...bs.map(([, b]) => b)); rows.append(row, group);
-      });
-      show(); rows.prepend(summary);
-      const go = button('opp', 'Start', null, true); go.addEventListener('click', () => { start.hidden = true; onStart(sel); }); rows.append(go);
-      start.className = 'start'; start.replaceChildren(title, rows); start.hidden = false; menuBtn.hidden = true;
+    /**
+     * Bot against bot: the game mode and a bot for each seat, laid out like the title. `bots` is [id0, id1] and `mode` what is shown first;
+     * `onStart([id0, id1], mode)` deals; `onHistory` lists past matches; `onBack` leaves for the title.
+     */
+    chooseBots({ profiles, modes, bots, mode, onStart, onHistory, onBack }) {
+      const sel = [...bots]; let chosen = mode;
+      const pick = (label, cls, options, get, set) => { const r = el('div', 'tpick'); r.append(el('div', 'k', label), selector(cls, options, get, set).el); return r; };
+      const opts = Object.entries(profiles).map(([id, p]) => [id, p.name, p.blurb]);
+      const rows = [
+        pick('Game mode', 'opp mode', Object.entries(modes).map(([id, m]) => [id, m.name, m.blurb]), () => chosen, (v) => { chosen = v; }),
+        ...[0, 1].map((seat) => pick(seat ? 'Bot 2' : 'Bot 1 (plays first)', 'opp', opts, () => sel[seat], (v) => { sel[seat] = v; })),
+      ];
+      const go = button('go', 'Watch', null, true); go.addEventListener('click', () => { start.hidden = true; onStart([...sel], chosen); });
+      const link = (label, fn) => { const b = el('button', 'plink', label); b.type = 'button'; b.addEventListener('click', fn); return b; };
+      const links = el('div', 'tlinks'); links.append(link('History', onHistory), el('span', 'dot', '◆'), link('← Title', onBack));
+      const body = el('div', 'tbody watch'); body.append(el('h1', 'tname', 'Bot vs Bot'), ...rows, go, links);
+      document.removeEventListener('keydown', titleKeys);
+      start.className = 'start title-screen';
+      start.replaceChildren(chainBackdrop(), screenFrame(), body); start.hidden = false; menuBtn.hidden = true; leaveGame();
     },
     /** The animation board's menu down the left side: `groups` is [{ name, items: [{ id, name }] }]. Returns { active(id) } to mark the one playing. */
     animBoard(groups, { onPick, onBack }) {
@@ -229,12 +243,11 @@ export function createUI({ faceOf, onButton, onCoverDone, onMenu }) {
       row.append(copyButton('Copy log', () => log), db, hb, nb, tb);
       over.dataset.watch = '1'; over.replaceChildren(el('div', 'who', text), row); over.hidden = false;
     },
-    /** The History tab button, shown in Bot vs Bot only. */
-    historyButton(onClick) { tab.hidden = false; tab.onclick = onClick; },
     /** The list of past bot games: `entries` are `{ title, sub, log, file }`, newest first. */
-    history(entries, { onClear, heading = 'Bot games', empty = 'No bot games yet' }) {
+    history(entries, { onClear, onClose: done, heading = 'Bot games', empty = 'No bot games yet' }) {
       const close = button('sm', 'Close'), clear = button('sm', 'Clear all'), items = el('div', 'items'), row = el('div', 'row');
-      close.addEventListener('click', () => { hist.hidden = true; }); clear.addEventListener('click', () => { onClear(); hist.hidden = true; });
+      const shut = () => { hist.hidden = true; done?.(); };
+      close.addEventListener('click', shut); clear.addEventListener('click', () => { onClear(); shut(); });
       row.append(copyButton('Copy all', () => entries.map((e) => e.log).join('\n')), clear, close);
       for (const e of entries) {
         const item = el('div', 'item'), what = el('div'), acts = el('div', 'row'), d = button('sm', 'Download'); d.addEventListener('click', () => download(e.file, e.log));

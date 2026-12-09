@@ -3,15 +3,15 @@
  * accepted. A drop on a legal target makes that move (asking a second question in place if the move is not yet complete); a drop anywhere else lets
  * the card go back where it came from.
  */
-import { CARDS, isGuarded, locate } from '../../src/index.js?v=2fb88f2';
-import { analyze, dropsOf, nextStep, dropKey, promptFor, gatherOf } from './actions.js?v=2fb88f2';
-import { fieldZone, pileZone, slotRect, handSpot } from './layout.js?v=2fb88f2';
-import { phone } from './phone.js?v=2fb88f2';
+import { CARDS, isGuarded, locate, cardName, isSlimMode } from '../../src/index.js?v=d73f4a3';
+import { analyze, dropsOf, nextStep, dropKey, promptFor, gatherOf } from './actions.js?v=d73f4a3';
+import { fieldZone, pileZone, slotRect, handSpot } from './layout.js?v=d73f4a3';
+import { phone } from './phone.js?v=d73f4a3';
 
 const MOVE_PX = 7;
 const PEEK_MS = 260;                                   // on a phone, a finger held this long on a face-up card shows it big (a phone has no hover)
 const inRect = (p, r, m = 0.5) => Math.abs(p.x - r.x) <= r.w / 2 + m && Math.abs(p.z - r.z) <= r.d / 2 + m;
-const nameOf = (view, id) => { const c = locate(view, id)?.card; return c ? CARDS[c.key].name : 'it'; };
+const nameOf = (view, id) => { const c = locate(view, id)?.card; return c ? cardName(view, c.key) : 'it'; };
 
 export class Input {
   /** `cb`: { onMove(move), onGather(cardIds | null), onChange(), onPreview(cardKey | null) }. */
@@ -30,19 +30,22 @@ export class Input {
   }
 
   /** The game changed: what can be done now. Anything half done is dropped. */
-  setContext({ view, moves, seat }) {
-    this.ctx = { view, moves, seat };
+  setContext({ view, moves, seat, actors = [] }) {
+    this.slim = isSlimMode(view.settings?.mode);
+    this.ctx = { view, moves, seat, actors };
     const { sources, buttons } = analyze(view, moves, seat);
-    this.sources = sources; this.buttons = buttons;
+    this.sources = sources; this.buttons = this.allButtons = buttons;
     // While a Chain resolves, its head spell is what the moment is about (as is the attacker when a second attack is on offer): it is picked up at once, so a
     // drag onto a target is enough (a Shadow Step has several attackers: they are all marked, and the one dragged is the attacker). An instant in the hand can still be picked instead, by tapping it.
-    const leads = (ms) => ms.some((m) => (view.phase === 'chain' && !m.cardId && m.type !== 'cast' && m.type !== 'shadow') || (view.phase === 'bonus' && m.bonus));
+    // Warlock-Slim picks no spell up by itself: ready creatures act between spells, so a tap on one must pick it, never aim the spell at it.
+    const leads = (ms) => ms.some((m) => (view.phase === 'chain' && !this.slim && !m.cardId && m.type !== 'cast' && m.type !== 'shadow') || (view.phase === 'bonus' && m.bonus));
     this.auto = [...sources].find(([, ms]) => leads(ms))?.[0] ?? null;
     this.reset();
   }
   reset() {
     this.scene.drag = null; this.scene.hover = null; this.scene.press = null;
     this.sel = null; this.drops = null; this.drag = null; this.down = null; this.choice = null; this.focus = null;
+    this.buttons = this.allButtons ?? this.buttons;
     this.scene.setGap(this.seat, null);
     this.gathered = null; this.cb.onGather(null);
     if (this.auto && this.sources.has(this.auto)) this.pick(this.auto);       // the card the moment is about cannot be put down
@@ -78,6 +81,7 @@ export class Input {
   /** While a second choice is open: the option under the pointer, as the moves it leaves. */
   optionAt(ndc) {
     const st = this.choice.step;
+    if (st.kind === 'via') return null;                                   // answered with a button
     for (const h of this.scene.cardsAt(ndc)) {
       if (st.kind === 'arrange') { if (h.card.id === this.choice.src) return [st.keep]; if (st.others.includes(h.card.id)) return [st.swap]; }
       else { const o = st.options.find((x) => x.id === h.card.id); if (o) return o.moves; }
@@ -218,9 +222,10 @@ export class Input {
 
   /** A drop or a pick has left `moves`: make the one move, or ask the next question in place. */
   resolve(moves, src, x) {
-    const step = nextStep(moves);
+    const step = nextStep(moves, { askVia: this.slim });
     if (step.kind === 'commit') { const m = step.move; this.auto = null; this.reset(); this.placed(m, src, x); this.cb.onMove(m); return; }
     this.choice = { step, src }; this.sel = src; this.drops = null; this.focus = null;
+    if (step.kind === 'via') this.buttons = { attack: step.attack, shadow: step.shadow };      // only the two attacks while it is asked (Esc or the empty table puts the card back)
     // Once a Witch's Kiss has its card, the row goes back down, so the cards a taken Guardian can be placed on are not covered.
     this.gathered = null; this.cb.onGather(null);
     this.refresh();
@@ -237,7 +242,10 @@ export class Input {
     if (view.phase === 'bonus' && this.auto) card(this.auto, 'ready');       // a second attack (a Maniac's, or a Knight pair's) is picked up for you, but its attacker wears the same corners as any card that can act
     if (this.choice) {
       const st = this.choice.step, name = nameOf(view, this.choice.src);
-      if (st.kind === 'arrange') {
+      if (st.kind === 'via') {
+        card(this.choice.src, 'idle'); card(st.attack.targetId, 'idle');
+        this.hintText = `${name}: its own Attack, or the Shadow Step’s?`;
+      } else if (st.kind === 'arrange') {
         card(this.choice.src, 'idle');
         for (const id of st.others) card(id, 'idle');
         this.hintText = `${name}: click it to wind it as it is, or click one of the wound spells to swap their places.`;
@@ -257,8 +265,9 @@ export class Input {
     } else {
       // on your turn, whatever can be moved is marked, and the marks pulse gently. A Guardian that can only be moved (its one free move a turn, since 19 Nov 2026)
       // is marked only while something else is on offer too, so once both actions and the instants are done the table goes quiet: the turn is yours to end.
-      const onlyMoves = (id) => this.sources.get(id).every((m) => m.type === 'reguard'), more = [...this.sources.keys()].some((id) => !onlyMoves(id));
+      const onlyMoves = (id) => !this.slim && this.sources.get(id).every((m) => m.type === 'reguard'), more = [...this.sources.keys()].some((id) => !onlyMoves(id));
       for (const id of this.sources.keys()) if (more || !onlyMoves(id)) card(id, 'ready');
+      if (this.slim) for (const id of this.ctx.actors) card(id, 'ready');      // and every creature that can act (the Warlock, whose act is the Cast button)
       this.hintText = '';
     }
     sc.picked = this.choice?.src ?? this.sel ?? null;                   // the card picked up stands up above its place until the exchange ends

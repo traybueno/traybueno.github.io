@@ -6,8 +6,8 @@
  *   build(scenario)  the position, as a game state (seat 0 is the viewer; some scenarios are the opponent's turn)
  *   SCENARIOS        [{ id, group, name, mode?, setup, after, turn, steps }]
  */
-import { newGame, legalMoves, apply } from '../../src/index.js?v=2fb88f2';
-import { prepare } from './match.js?v=2fb88f2';
+import { newGame, legalMoves, apply } from '../../src/index.js?v=d73f4a3';
+import { prepare } from './match.js?v=d73f4a3';
 
 export const SEED = 5;
 
@@ -57,11 +57,12 @@ export const SCENARIOS = [
   { id: 'portal-once', group: 'Combat', name: 'Warp Portal opens once (Warlock mode)', mode: 'warlock', setup: { field: { 0: ['warlock', 'knight', 'knight', 'portal'], 1: ['knight', 'lantern'] }, chain: { 0: ['shadow', 'encore'] } }, steps: [move('release'), doing('shadow', (e) => e.t === 'attack' && e.portal && /heart/.test(e.hit))] },
   // Warlock V2 (5 Dec 2026): a Summoned Knight cast from the Chain enters play and attacks; a Jailer holds what it hits
   { id: 'summon', group: 'Warlock V2', name: 'Summoned Knight enters play from the Chain', mode: 'warlock2', setup: { field: { 0: ['warlock'], 1: ['knight', 'warlock'] }, chain: { 0: ['summoned', 'fireball'] } }, steps: [move('release'), doing('summoned', (e) => e.t === 'attack' && /knight/.test(e.hit))] },
-  { id: 'release-cost', group: 'Warlock V2', name: 'Release preview: Behind You will hit your own side', mode: 'warlock2', setup: { field: { 0: ['warlock', 'knight', 'knight:spent'], 1: ['knight'] }, chain: { 0: ['behind'] } }, steps: [move('attack', (m, g) => key(g, m.targetId) === 'knight'), move('release'), move('behind')] },
-  { id: 'bind', group: 'Warlock V2', name: 'Jailer holds a Knight', mode: 'warlock2', setup: { field: { 0: ['jailer'], 1: ['knight', 'warlock'] } }, steps: [doing('attack', (e) => e.t === 'bind')] },
+  { id: 'release-cost', group: 'Warlock V2', name: 'Release preview: Behind You will hit your own side', mode: 'warlock2', setup: { field: { 0: ['warlock', 'knight', 'jailer:spent'], 1: ['knight'] }, chain: { 0: ['behind'] } }, steps: [move('attack', (m, g) => key(g, m.targetId) === 'knight'), move('release'), move('behind')] },
+  { id: 'encore-top', group: 'Warlock V2', name: 'Encore at the top repeats your last Field attack', mode: 'warlock2', setup: { field: { 0: ['warlock', 'knight'], 1: ['knight', 'jailer', 'warlock'] }, chain: { 0: ['encore'] } }, steps: [move('attack', (m, g) => key(g, m.targetId) === 'knight'), move('release'), move('shadow', (m, g) => key(g, m.targetId) === 'knight')] },      // 7 Dec 2026, designer
+  { id: 'bind', group: 'Warlock V2', name: 'Jailer holds a Maniac', mode: 'warlock2', setup: { field: { 0: ['jailer'], 1: ['knight', 'warlock'] } }, steps: [doing('attack', (e) => e.t === 'bind')] },
   { id: 'rally-heart', group: 'Warlock V2', name: 'Rally readies your spent Heart', mode: 'warlock2', setup: { field: { 0: ['warlock'], 1: ['knight', 'warlock'] }, chain: { 0: ['rally'] }, spentHeart: [0] }, steps: [move('release'), move('rally', (m, g) => key(g, m.targetId) === 'heart')] },      // 6 Dec 2026 playtest
-  { id: 'exchange', group: 'Warlock V2', name: 'Angel: an attack on its creatures costs the attacker', mode: 'warlock2', setup: { field: { 0: ['knight'], 1: ['angel', 'knight', 'warlock'] } }, steps: [doing('attack', (e) => !!e.exchange)] },
-  { id: 'limit', group: 'Warlock V2', name: 'Hand limit: end the turn over it, then discard down', mode: 'warlock2', setup: { field: { 0: ['warlock'], 1: ['knight', 'warlock'] }, hand: { 0: ['fireball', 'shift', 'knight', 'guardian', 'kiss', 'rally', 'encore'] } }, steps: [move('end'), move('discard', (m, g) => key(g, m.cardId) === 'encore')] },
+  // (the 'exchange' scene left with the newer Angel: on 7 Dec 2026 both V2 Angels became the original, so no deck deals an avengingangel to place)
+  { id: 'limit', group: 'Warlock V2', name: 'Hand limit: a full hand draws nothing', mode: 'warlock2', after: (g) => { g.players[1].hand.push(g.players[1].deck.pop()); }, setup: { field: { 0: ['warlock'], 1: ['knight'] }, hand: { 1: ['fireball', 'shift', 'jailer', 'guardian', 'kiss'] } }, steps: [move('end')] },      // their Warlock is still in hand, and `after` deals one more: seven cards, so their turn starts without a draw
   // ---- devices: the moments a Warp Portal, a Lantern Keeper and a Heaven's Resolve touch several cards ----
   { id: 'device-portal', group: 'Devices', name: 'Warp Portal comes in', after: guarded(1), setup: { field: { 0: ['knight', 'knight'], 1: ['knight', 'knight', 'guardian'] }, hand: { 0: ['portal'] } }, steps: [move('deploy', (m, g) => key(g, m.cardId) === 'portal')] },
   { id: 'device-portal-opp', group: 'Devices', name: 'Their Warp Portal comes in', turn: 1, after: guarded(0), setup: { field: { 0: ['knight', 'knight', 'guardian'], 1: ['knight'] }, hand: { 1: ['portal'] } }, steps: [move('deploy', (m, g) => key(g, m.cardId) === 'portal')] },

@@ -3,14 +3,14 @@
  * moves the cards by springs and draws the corner marks. The scene also answers where the pointer is: which cards are under it, and what point of the table.
  */
 import * as THREE from 'three';
-import { Card, SPRING } from './card.js?v=2fb88f2';
-import { Table } from './table.js?v=2fb88f2';
-import { Overlay } from './overlay.js?v=2fb88f2';
-import { layout, rowIndexAt, VIEW as VIEW_DESK, PHONE_VIEW, TABLE, setPhoneHand } from './layout.js?v=2fb88f2';
-import { phone, phoneArea } from './phone.js?v=2fb88f2';
-import { Fx } from './fx.js?v=2fb88f2';
-import { protector, inForce, affects, hasMagicAngel } from '../../src/index.js?v=2fb88f2';
-import { portalPulse } from './overlay.js?v=2fb88f2';
+import { Card, SPRING } from './card.js?v=d73f4a3';
+import { Table } from './table.js?v=d73f4a3';
+import { Overlay } from './overlay.js?v=d73f4a3';
+import { layout, rowIndexAt, VIEW as VIEW_DESK, PHONE_VIEW, TABLE, setPhoneHand } from './layout.js?v=d73f4a3';
+import { phone, phoneArea } from './phone.js?v=d73f4a3';
+import { Fx } from './fx.js?v=d73f4a3';
+import { protector, inForce, affects, hasMagicAngel } from '../../src/index.js?v=d73f4a3';
+import { portalPulse } from './overlay.js?v=d73f4a3';
 
 const CAMERA_TILT = 23;                                     // degrees off straight-down
 
@@ -105,10 +105,10 @@ export class Scene {
     // A ring marks a standing effect that is in force: the Heart an Angel would save, and every Warp Portal, Heaven's Resolve and Lantern Keeper (ready or spent, since 19 Nov 2026).
     // Each standing effect in force idles, in its card's colour, with the cards it acts on (engine `affects`); an Angel's shows on the Heart it would save.
     // (Warlock V2, 6 Dec 2026: the Angel's idle marks the creatures an attack on would cost the attacker; the Magic Angel's, the Heart it wards. `heart`: the effect is on a Heart.)
-    const want = new Map(view.players.flatMap((P) => P.field.filter((c) => inForce(view, c)).map((c) => { const ids = affects(view, c); return [c.id, { key: c.key, ids, heart: P.hearts.some((h) => h.id === ids[0]) }]; })).filter(([, d]) => (d.key !== 'angel' && d.key !== 'magicangel') || d.ids.length));
+    const want = new Map(view.players.flatMap((P) => P.field.filter((c) => inForce(view, c)).map((c) => { const ids = affects(view, c); return [c.id, { key: c.key, ids, heart: P.hearts.some((h) => h.id === ids[0]) }]; })).filter(([, d]) => !['angel', 'magicangel', 'avengingangel', 'jailer'].includes(d.key) || d.ids.length));      // (Warlock V2, 7 Dec 2026: a Jailer idles only while it holds a creature, as a chain on each one)
     for (const [id, d] of this.idle) if (!want.has(id)) d.gone = true;
     for (const [id, d] of want) { const o = this.idle.get(id); if (o) Object.assign(o, d, { gone: false }); else this.idle.set(id, { ...d, color: this.fx.tint(d.key), w: 0, gone: false }); }
-    this.halos = new Set(view.players.flatMap((P) => [...((protector(view, P.idx) || hasMagicAngel(view, P.idx)) && P.hearts[0] ? [P.hearts[0].id] : []), ...P.field.filter((c) => (c.key !== 'angel' || !protector(view, P.idx)) && c.key !== 'magicangel' && inForce(view, c)).map((c) => c.id)]));
+    this.halos = new Set(view.players.flatMap((P) => [...((protector(view, P.idx) || hasMagicAngel(view, P.idx)) && P.hearts[0] ? [P.hearts[0].id] : []), ...P.field.filter((c) => (c.key !== 'angel' || !protector(view, P.idx)) && c.key !== 'magicangel' && c.key !== 'avengingangel' && c.key !== 'jailer' && inForce(view, c)).map((c) => c.id)]));
     this.table.setTurn(view.turn === viewer ? 1 : -1, snap);
     this.applyLayout(snap, spawn); this.table.place(L);
     this.fx.update(0);                                      // what starts at once starts before the first frame

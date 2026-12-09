@@ -6,7 +6,7 @@
  *   drop    a place a source can be dropped: a card, a Chain slot, a discard pile, or the player's own field
  *   step    what happens after a drop: commit the one move left, or ask for a second choice
  */
-import { locate, CARDS } from '../../src/index.js?v=2fb88f2';
+import { locate, CARDS, cardName, isSlimMode, isV2Mode } from '../../src/index.js?v=d73f4a3';
 
 export const dropKey = {
   card: (id) => `card:${id}`,
@@ -26,13 +26,14 @@ export function sourceOf(view, move, seat) {
 
 /** Sort the moves into sources (card id -> its moves) and the buttons that apply. */
 export function analyze(view, moves, seat) {
-  const sources = new Map(), buttons = { end: null, draw: null, release: null, recover: null, skip: null };
+  const sources = new Map(), buttons = { end: null, draw: null, release: null, recover: null, skip: null }, slim = isSlimMode(view.settings?.mode);
   for (const m of moves) {
     if (m.type === 'end') buttons.end = m;
     else if (m.type === 'release') buttons.release = m;
     else if (m.type === 'draw') buttons.draw = m;                      // simple-tokyo: drawing is a choice
     else if (m.type === 'recover') buttons.recover = m;
     else if (m.type === 'skip' || m.type === 'decline') buttons.skip = m;
+    else if (m.type === 'behind' && slim) buttons.behind = m;            // Warlock-Slim: the player casts it, when they choose, or skips it
     else if (m.type === 'behind') continue;                              // never picked up or dropped: it has no choice in it, the front end plays it when it is the head of the Chain
     else { const id = sourceOf(view, m, seat); if (id) (sources.get(id) ?? sources.set(id, []).get(id)).push(m); }
   }
@@ -47,7 +48,6 @@ export function dropOf(view, move, seat, { open = false } = {}) {
     case 'wind': return { type: 'slot', owner: seat, index: move.pos };
     case 'ready': return { type: 'field' };                             // simple-tokyo: a spent creature readies itself where it stands
     case 'summoned': return move.targetId ? { type: 'card', id: move.targetId } : { type: 'field' };      // Warlock V2: onto what it attacks, or onto your side to enter play without attacking
-    case 'discard': return { type: 'pile', owner: seat };               // Warlock V2: over the hand limit at the end of the turn, a hand card onto your own discard pile
     case 'behind': return { type: 'field' };                            // never dragged: the front end plays it by itself when it is the head of the Chain
     default: {                                                         // attack, and every spell: onto its target
       const at = locate(view, move.targetId);
@@ -88,15 +88,14 @@ function phrase(view, m) {
     case 'reguard': return ['another of your cards', 'to guard it instead'];
     case 'attack': return ['an enemy card', 'to attack it'];
     case 'ready': return ['your side of the table', 'to ready it'];
-    case 'wind': return ['a Chain slot', 'to wind it'];
+    case 'wind': return ['a Chain slot', isSlimMode(view.settings?.mode) ? 'to deploy it' : 'to wind it'];
     case 'fireball': return ['a card', 'to hit it'];
     case 'shift': return [zone() === 'chain' ? 'a spell in their Chain' : 'an enemy Guardian', 'to send it back to their hand'];
     case 'kiss': return ['a card', 'to take it'];                     // the open piles and the Chains show which (kept to one line: the banner sits between the open piles)
-    case 'rally': return [view.settings?.mode === 'warlock2' ? 'your Heart or a spent creature' : 'one of your creatures', 'to ready it'];      // Warlock V2 (6 Dec 2026): a Rally can ready your Heart
+    case 'rally': return [isV2Mode(view.settings?.mode) ? 'your Heart or a spent creature' : 'one of your creatures', 'to ready it'];      // Warlock V2 (6 Dec 2026): a Rally can ready your Heart
     case 'behind': return ['the table', 'to hit every unguarded creature, yours too'];
     case 'shadow': return ['an enemy card', 'to attack it'];
-    case 'finders': return ['an enemy creature', 'to take it'];
-    case 'discard': return ['your discard pile', 'to discard it'];
+    case 'finders': return ['an enemy creature or device', 'to take it'];
     case 'summoned': return m.targetId ? ['an enemy card', m.enter ? 'to enter play and attack it' : 'to attack it again'] : ['your side of the table', 'to enter play without attacking'];
     default: return null;
   }
@@ -119,7 +118,7 @@ export function gatherOf(view, moves, seat) {
  */
 export function promptFor(view, moves, seat) {
   if (!moves?.length) return '';
-  const id = sourceOf(view, moves[0], seat), key = locate(view, id)?.card.key, name = key ? CARDS[key].name : 'It';
+  const id = sourceOf(view, moves[0], seat), key = locate(view, id)?.card.key, name = key ? cardName(view, key) : 'It';
   const byVerb = new Map();
   for (const m of moves) { const p = phrase(view, m); if (p) (byVerb.get(p[1]) ?? byVerb.set(p[1], []).get(p[1])).push(p[0]); }
   if (!byVerb.size) return '';
@@ -135,9 +134,11 @@ const destCard = (m) => (m.dest === 'none' ? m.targetId : m.toId);
  *   card     which card (Witch's Kiss out of a discard pile): options [{ id, moves }]
  *   dest     where a Guardian goes: options [{ id, moves }], the Guardian's own id meaning "off its card"
  *   arrange  how the spells already wound should stand: keep the order, or swap a pair
+ *   via      (`askVia`, Warlock-Slim) the same drop is a creature's own attack and a Shadow Step's: which one, as { attack, shadow }
  */
-export function nextStep(moves) {
+export function nextStep(moves, { askVia = false } = {}) {
   if (moves.length === 1) return { kind: 'commit', move: moves[0] };
+  if (askVia) { const attack = moves.find((m) => m.type === 'attack'), shadow = moves.find((m) => m.type === 'shadow'); if (attack && shadow && attack.targetId === shadow.targetId) return { kind: 'via', attack, shadow }; }
   const targets = distinct(moves.map((m) => m.targetId));
   if (targets.length > 1) return { kind: 'card', options: targets.map((id) => ({ id, moves: moves.filter((m) => m.targetId === id) })) };
   const dests = distinct(moves.map(destCard));

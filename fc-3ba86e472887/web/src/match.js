@@ -13,10 +13,10 @@
  * `=s` the target turned spent, `=x` it was defeated, `=r` an Angel took the blow, `=W` the attack won. The last line is `end win=p1 turns=12` and the final position.
  * Only counts are logged for hands and piles, except the seats a `MatchLog` is given `hands` for (the browser's own games): the log never says which cards are in a hand.
  */
-import { newGame, legalMoves, apply, locate, viewFor, CARDS, deckFor, cardsFor } from '../../src/index.js?v=2fb88f2';
-import { makeBot, PROFILES, TURN_LIMIT, BOT_VERSION, profileFor } from './bot.js?v=2fb88f2';
+import { newGame, legalMoves, apply, locate, viewFor, CARDS, deckFor, cardsFor, isV2Mode } from '../../src/index.js?v=d73f4a3';
+import { makeBot, PROFILES, turnLimit, BOT_VERSION, profileFor } from './bot.js?v=d73f4a3';
 
-const CODE = { knight: 'K', maniac: 'M', guardian: 'G', angel: 'A', lantern: 'L', portal: 'P', resolve: 'H', fireball: 'F', shift: 'S', behind: 'B', shadow: 'D', rally: 'R', kiss: 'W', warlock: 'Y', encore: 'E', finders: 'X', jailer: 'N', summoned: 'U', magicangel: 'Q' };
+const CODE = { knight: 'K', maniac: 'M', guardian: 'G', angel: 'A', lantern: 'L', portal: 'P', resolve: 'H', fireball: 'F', shift: 'S', behind: 'B', shadow: 'D', rally: 'R', kiss: 'W', warlock: 'Y', encore: 'E', finders: 'X', jailer: 'N', summoned: 'U', magicangel: 'Q', avengingangel: 'V' };
 export const LEGEND = '# fcr1 K Knight, M Maniac, G Guardian, A Angel, L Lantern, P Portal, H Resolve, F Fireball, S Shift, B Behind You, D Shadow Step, R Rally, W Kiss, Y Warlock, E Encore, X Finders; lower case = spent; G>h guards the Heart, G>n the nth card of that field';
 
 const letter = (c) => (c.spent ? CODE[c.key].toLowerCase() : CODE[c.key]);
@@ -55,7 +55,6 @@ export function token(before, move, after) {
     case 'wind': return `wind:${hand(move.cardId)}@${move.pos}${move.rearranged ? '~' : ''}`;
     case 'release': return 'rel';
     case 'end': return 'end';
-    case 'discard': return `dis:${hand(move.cardId)}`;                     // Warlock V2: down to the hand limit as the turn ends
     case 'skip': return `skip:${CODE[before.players[me].chain[0].key]}`;
     case 'fireball': return `fb:${r(move.targetId)}${result}`;
     case 'behind': return `by${result}`;
@@ -64,7 +63,7 @@ export function token(before, move, after) {
     case 'cast': return move.spell === 'rally' ? `ra:${r(move.targetId)}` : `ki:${r(move.targetId)}${move.toId ? `>${r(move.toId)}` : ''}`;
     case 'rally': return `ra:${r(move.targetId)}`;
     case 'kiss': return `ki:${r(move.targetId)}${move.toId ? `>${r(move.toId)}` : ''}`;
-    case 'finders': return `fk:${r(move.targetId)}`;
+    case 'finders': return `fk:${r(move.targetId)}${move.toId ? `>${r(move.toId)}` : ''}`;
     case 'summoned': return move.enter ? `su${move.targetId ? `:${r(move.targetId)}${result}` : ''}` : `su+:${r(move.targetId)}${result}`;      // Warlock V2: a Summoned Knight enters play (and attacks), or an Encore makes it attack again
     default: return move.type;
   }
@@ -76,7 +75,10 @@ export function token(before, move, after) {
  * The other seat's hand is never written. `partial()` is the log so far, including a turn still in progress.
  */
 export class MatchLog {
-  constructor(meta = '', { hands = [] } = {}) { this.lines = [LEGEND, `# ${meta}`.trim()]; this.turn = null; this.moves = []; this.hands = hands; }
+  constructor(meta = '', { hands = [] } = {}) {
+    const legend = isV2Mode(/mode=([\w-]+)/.exec(meta)?.[1]) ? LEGEND.replace('X Finders;', 'X Finders, N Jailer, U Summoned Knight, Q Magic Angel, V Angel that defeats spenders;') : LEGEND;      // Warlock V2's own cards
+    this.lines = [legend, `# ${meta}`.trim()]; this.turn = null; this.moves = []; this.hands = hands;
+  }
   flush() { if (this.turn) this.lines.push(`${this.turn}|mv ${this.moves.join(' ')}`); this.turn = null; this.moves = []; }
   /** Record `move`, played in `before` giving `after`. */
   move(before, move, after) {
@@ -130,7 +132,7 @@ export function makePlayer(id, seat, seed) {
       const all = legalMoves(game), stop = all.find((m) => m.type === 'end') ?? all.find((m) => m.type === 'decline') ?? all.find((m) => m.type === 'skip') ?? all[0];
       if (game.turnNumber !== turn) { turn = game.turnNumber; made = 0; }
       if (trace) trace.kind = id;
-      if (id === 'passive' || ++made > TURN_LIMIT) return stop ?? all[0];
+      if (id === 'passive' || ++made > turnLimit(game)) return stop ?? all[0];
       return all[Math.floor(rng() * all.length)];
     },
   };
@@ -142,6 +144,28 @@ const bare = (s) => { const { events, ...rest } = s; return rest; };
 const PROGRESS = new Set(['draw', 'deploy', 'defeat', 'rescue', 'win']);
 const progressed = (s, events) => events.some((e) => PROGRESS.has(e.t) || (e.t === 'hit' && keyOf(e.id) === 'heart'));
 const position = (s) => JSON.stringify([s.players, s.turn, s.phase, s.used]);
+
+/**
+ * The checks for a game that is going nowhere, shared by `playGame` and the page's Bot vs Bot. Call `turn(game)` once as each turn starts (it returns
+ * `{ reason, detail }` when the game should be stopped, else null) and `moved(after)` after every move. `limits` as in DEFAULT_LIMITS.
+ */
+export function turnGuard(limits = {}) {
+  const L = { ...DEFAULT_LIMITS, ...limits }, seen = new Map();
+  let lastProgress = null;
+  return {
+    turn(game) {
+      const turn = game.turnNumber;
+      lastProgress ??= turn;
+      if (turn > L.maxTurns) return { reason: 'turn-limit', detail: `more than ${L.maxTurns} turns` };
+      const key = position(game), at = seen.get(key);
+      seen.set(key, at ? { first: at.first, n: at.n + 1 } : { first: turn, n: 1 });
+      if (at && at.n + 1 >= L.repeatLimit) return { reason: 'repetition', detail: `the position at the start of turn ${turn} first stood at turn ${at.first} and has now stood ${at.n + 1} times` };
+      if (turn - lastProgress > L.stallTurns) return { reason: 'no-progress', detail: `no card drawn, deployed or defeated and no blow on a Heart since turn ${lastProgress}` };
+      return null;
+    },
+    moved(after) { if (progressed(after, after.events)) lastProgress = after.turnNumber; },
+  };
+}
 
 /** The dealt game a seed and a setup give: `setup.mode` picks the game mode (the original game if left out), `setup.deck` overrides the mode's deck, and the rest of the setup is laid out by `prepare`. */
 /** A game from a seed and an optional scenario. `setup.states` (studies/2026-12-04-endgames) starts from a given position instead of a deal: a list of full game states, seed N takes the Nth (cycling); every other setup key is then ignored. */
@@ -172,7 +196,7 @@ export function prepare(game, setup = {}) {
       if (i >= 0) [c] = p.deck.splice(i, 1);
       else if (dealt >= 0) { [c] = p.hand.splice(dealt, 1); if (p.deck.length) p.hand.push(p.deck.pop()); }      // taken from the hand, which draws a card in its place
       else throw new Error(`Setup: seat ${seat} has no ${key} left to place.`);
-      if (zone === 'field' && (flag === 'spent' || key === 'maniac')) c.spent = true;
+      if (zone === 'field' && (flag === 'spent' || (key === 'maniac' && !printed[key].frenzy))) c.spent = true;
       p[zone].push(c); asked.add(c.id);
       if (zone === 'hand') { const j = p.hand.findIndex((x) => !asked.has(x.id)); if (j >= 0) p.deck.unshift(p.hand.splice(j, 1)[0]); }
     }
@@ -199,19 +223,16 @@ export function playGame({ seed = 1, bots = ['knight', 'knight'], setup = null, 
   const players = bots.map((b, seat) => given?.[seat] ?? makePlayer(b, seat, seed * 2 + seat));
   let game = gameFor(seed, setup);
   const out = (rec, seatView) => { emit(rec, 'observer'); if (views) for (const seat of [0, 1]) emit(seatView(seat), seat); };
-  const seen = new Map(), recent = [];
-  let actions = 0, turnActions = 0, turn = null, lastProgress = game.turnNumber, stop = null;
+  const guard = turnGuard(L), recent = [];
+  let actions = 0, turnActions = 0, turn = null, stop = null;
 
   out({ k: 'game', schema: LOG_SCHEMA, gameId: id, seed, bots, setup, limits: L, versions: { bots: BOT_VERSION, deck: setup?.deck ?? deckFor(setup?.mode), ...versions }, initial: bare(game) },
     (seat) => ({ k: 'game', schema: LOG_SCHEMA, gameId: id, seat, seed, bots, setup, versions: { bots: BOT_VERSION, ...versions }, initial: bare(viewFor(game, seat)) }));
   while (game.phase !== 'over') {
     if (game.turnNumber !== turn) {                              // a turn starts: the turn limits and the stall checks
       turn = game.turnNumber; turnActions = 0;
-      if (turn > L.maxTurns) { stop = { reason: 'turn-limit', detail: `more than ${L.maxTurns} turns` }; break; }
-      const key = position(game), at = seen.get(key);
-      seen.set(key, at ? { first: at.first, n: at.n + 1 } : { first: turn, n: 1 });
-      if (at && at.n + 1 >= L.repeatLimit) { stop = { reason: 'repetition', detail: `the position at the start of turn ${turn} first stood at turn ${at.first} and has now stood ${at.n + 1} times` }; break; }
-      if (turn - lastProgress > L.stallTurns) { stop = { reason: 'no-progress', detail: `no card drawn, deployed or defeated and no blow on a Heart since turn ${lastProgress}` }; break; }
+      stop = guard.turn(game);
+      if (stop) break;
       const g = game;
       out({ k: 'turn', n: turn, seat: g.turn, state: bare(g) }, (seat) => ({ k: 'turn', n: turn, seat: g.turn, state: bare(viewFor(g, seat)) }));
     }
@@ -230,7 +251,7 @@ export function playGame({ seed = 1, bots = ['knight', 'knight'], setup = null, 
       (v) => ({ k: 'act', i: n, n: before.turnNumber, seat, phase: before.phase, head, legal: v === seat ? legal.map((m) => m.id) : undefined, move, decision: v === seat ? decision : undefined, events: viewFor(after, v).events }));
     onMove(before, move, after);
     recent.push(move.id); if (recent.length > 12) recent.shift();
-    if (progressed(after, after.events)) lastProgress = after.turnNumber;
+    guard.moved(after);
     game = after;
     if (now() - t0 > L.maxMs) { stop = { reason: 'time-limit', detail: `ran past ${L.maxMs} ms` }; break; }
   }

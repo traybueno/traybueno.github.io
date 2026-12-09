@@ -1,22 +1,26 @@
 /** Field + Chain, Restricted: the whole public surface of the engine. */
-import { DEFAULT_MODE, MODES, deckFor, isWarlockMode } from './cards.js?v=2fb88f2';
-import { blankGame, viewFor } from './state.js?v=2fb88f2';
-import * as original from './rules.js?v=2fb88f2';
-import * as simple from './rules-simple.js?v=2fb88f2';
+import { DEFAULT_MODE, MODES, cardsFor, deckFor, isWarlockMode } from './cards.js?v=d73f4a3';
+import { blankGame, viewFor } from './state.js?v=d73f4a3';
+import * as original from './rules.js?v=d73f4a3';
+import * as simple from './rules-simple.js?v=d73f4a3';
 
-export { CARDS, DECK, CHAIN_MAX, HAND_SIZE, REFERENCE, MODES, DEFAULT_MODE, cardsFor, referenceFor, deckFor, isWarlockMode, handLimitFor } from './cards.js?v=2fb88f2';
+export { CARDS, DECK, CHAIN_MAX, HAND_SIZE, REFERENCE, MODES, DEFAULT_MODE, cardsFor, referenceFor, deckFor, isWarlockMode, isV2Mode, isSlimMode, handLimitFor } from './cards.js?v=d73f4a3';
 export { viewFor };
 /** These read only the card itself or where it lies, so they are the same in every mode. */
 export const { locate, canAttack, inPlay, isCreature, kindOf, INSTANTS, offenceLeft } = original;
 
 /** The mode a game is played in: `state.settings.mode` (a game made before modes existed is the original game). */
 export const modeOf = (state) => (MODES[state?.settings?.mode] ? state.settings.mode : DEFAULT_MODE);
+/** What a card is called in this game's mode (Warlock V2 prints its plain `knight` as the Maniac). A pure query: use it wherever a card is named to a player. */
+export const cardName = (state, key) => cardsFor(modeOf(state))[key]?.name;
 /** The rules of a game's mode. Everything below asks them, so a front end never needs to know which mode it is drawing. */
 const rules = (state) => (modeOf(state) === 'simple-tokyo' ? simple : original);
 
 export const legalMoves = (s) => rules(s).legalMoves(s);
 export const apply = (s, move) => rules(s).apply(s, move);
 export const moveError = (s, move, moves) => rules(s).moveError(s, move, moves);
+/** The ids of the mover's creatures that can act right now (attack, or cast the Chain), read off the legal moves. A pure query for a front end to mark them. */
+export const actors = (s) => [...new Set(legalMoves(s).flatMap((m) => (m.type === 'attack' ? [m.cardId] : m.type === 'release' && caster(s, s.turn) ? [caster(s, s.turn).id] : [])))];
 export const isGuarded = (s, c) => rules(s).isGuarded(s, c);
 export const guardiansOf = (s, c) => rules(s).guardiansOf(s, c);
 export const attackTargets = (s, seat, viaShadow = false) => rules(s).attackTargets(s, seat, viaShadow);      // `viaShadow`: an attack a Shadow Step makes (simple-tokyo and the Warlock mode open guarded cards to it with a Warp Portal)
@@ -24,6 +28,8 @@ export const hasPortal = (s, seat) => rules(s).hasPortal(s, seat);
 export const hasResolve = (s, seat) => rules(s).hasResolve(s, seat);
 export const isBacked = (s, c) => rules(s).isBacked(s, c);
 export const canStrike = (s, c) => rules(s).canStrike(s, c);
+/** Is `c` a Maniac that is defeated if it attacks while spent (the Warlock modes)? */
+export const frenzied = (s, c) => original.frenzied(s, c);
 export const protector = (s, seat) => rules(s).protector(s, seat);
 export const inForce = (s, c) => rules(s).inForce(s, c);
 export const affects = (s, c) => rules(s).affects(s, c);
@@ -32,11 +38,11 @@ export const outOfCards = (s, seat) => rules(s).outOfCards(s, seat);
 export const caster = (s, seat) => (isWarlockMode(modeOf(s)) ? original.caster(s, seat) ?? null : null);
 /** Warlock V2: is this creature held by a Jailer (it can't be readied while that Jailer is in play)? Always false in the other modes. */
 export const isBound = (s, c) => original.isBound(s, c);
-/** Warlock V2: the most cards a hand may hold when its owner's turn ends (over it, the turn ends in `phase: 'discard'`); null in the other modes, which have no limit. */
+/** Warlock V2: a player already holding this many cards or more skips their draw, with a 'full' event; null in the other modes, which have no limit. */
 export const handLimit = (s) => original.handLimit(s);
 /** The release preview and check (pure queries; docs/API.md): what releasing now surely costs your own side, and what could finish your Heart on the enemy's next turn. */
 export const { releaseCost, heartThreats } = original;
-/** Warlock V2 step 2: the Angel of `seat`'s that makes an attack on their creatures an exchange (`avenger`), and whether a Magic Angel wards their Heart from enemy spells. Undefined / false in the other modes. */
+/** Warlock V2 step 2: the `avengingangel` of `seat`'s that makes an attack on their creatures an exchange (`avenger`), and whether a Magic Angel wards their Heart from enemy spells. Undefined / false in the other modes. */
 export const avenger = (s, seat) => original.avenger(s, seat);
 export const hasMagicAngel = (s, seat) => original.hasMagicAngel(s, seat);
 

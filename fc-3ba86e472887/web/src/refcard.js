@@ -5,7 +5,7 @@
  * other is the life of a card (Ready, Spent, Defeated) and one rule per row, each with a small pixel icon in the colour of the card it is about.
  * The words come from src/cards.js; nothing here is a rule.
  */
-import { REFERENCE } from '../../src/index.js?v=2fb88f2';
+import { REFERENCE } from '../../src/index.js?v=d73f4a3';
 
 /** Pixel icons, drawn square by square so they step like the art. */
 const ICONS = {
@@ -24,6 +24,7 @@ const TOPIC = {
   draw: ['card', '#ffffff'], field: ['sword', 'var(--rc-field)'], chain: ['slots', 'var(--rc-chain)'], instant: ['bolt', 'var(--rc-inst)'],
   attack: ['sword', 'var(--rc-field)'], spent: ['sideways', '#ffffff'], device: ['sideways', 'var(--rc-dev)'], guard: ['shield', 'var(--rc-guard)'],
   pile: ['pile', 'var(--rc-guard)'], heart: ['heart', 'var(--rc-heart)'],
+  prepare: ['card', 'var(--rc-field)'], acting: ['sword', 'var(--rc-chain)'],      // Warlock-Slim's two halves of a turn
 };
 /** Card names in a rule are lettered in their card's colour. */
 const WORDS = [[/\b(Knights?|Maniacs?|Recover)\b/, 'var(--rc-field)'], [/\b(Guardians?)\b/, 'var(--rc-guard)'], [/\b(Heart)\b/, 'var(--rc-heart)'], [/\b(Devices?)\b/, 'var(--rc-dev)'], [/\b(Rally)\b/, 'var(--rc-inst)']];
