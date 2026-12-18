@@ -71,9 +71,10 @@ function sequence(row, heart, kept) {
 
 /**
  * `order`: for each player, the ids of their row from left to right, as they last stood (where the player put each card). `gap`: { owner, index } holds a
- * place open at that position of the owner's row. The result's `rows` gives each player's row as it now stands: [{ id, x }] left to right, `x` as the owner sees it.
+ * place open at that position of the owner's row. `push`: { owner, ids } shows those Chain spells of the owner's one slot further down (First Light: where an
+ * insertion would slide them; the ids come from the engine's wind move, `pushes`). The result's `rows` gives each player's row as it now stands: [{ id, x }] left to right, `x` as the owner sees it.
  */
-export function layout(view, viewer, { gather = null, order = null, gap = null, held = null } = {}) {
+export function layout(view, viewer, { gather = null, order = null, gap = null, held = null, push = null } = {}) {
   const cards = [], slots = [], numerals = [], rows = [[], []];
   for (const P of view.players) {
     const side = P.idx === viewer ? 1 : -1;
@@ -136,7 +137,8 @@ export function layout(view, viewer, { gather = null, order = null, gap = null, 
       const s = at(CHAIN.x, CHAIN.z0 + CHAIN.dz * k);
       slots.push({ owner: P.idx, index: k, ...s, yaw: side > 0 ? 0 : Math.PI, scale: CHAIN_SCALE });
       numerals.push({ text: NUMERALS[k], x: s.x - 2.6, z: s.z });
-      const c = P.chain.find((x, i) => (x.slot ?? i) === k);      // Warlock mode: a spell keeps its slot, so a slot can be empty above a full one
+      const shown = (x, i) => (x.slot ?? i) + (push?.owner === P.idx && push.ids.includes(x.id) ? 1 : 0);
+      const c = P.chain.find((x, i) => shown(x, i) === k);      // Warlock mode: a spell keeps its slot, so a slot can be empty above a full one
       if (c) cards.push(place(c, side, { zone: 'chain', ...s, y: 0.05, scale: CHAIN_SCALE }));
     }
   }

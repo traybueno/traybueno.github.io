@@ -6,8 +6,8 @@
  *
  *   const guide = createGuide(scene, input);   guide.set(on)   on: show it for the moves the input now offers (false hides it)
  */
-import { dropsOf } from './actions.js?v=0041589';
-import { slotRect, pileZone, fieldZone } from './layout.js?v=0041589';
+import { dropsOf } from './actions.js?v=f54bb1c';
+import { slotRect, pileZone, fieldZone } from './layout.js?v=f54bb1c';
 
 // A classic arrow pointer drawn on a pixel grid: 1 is the outline, 2 the fill.
 const ARROW = [

@@ -15,8 +15,8 @@
  * enter spent and never ready, so any hit defeats them). Nothing else is stored on a card.
  * The end of the piles, per player: the draw that empties a player's own pile discards that player's Guardians, and while their pile is empty they can bring no Guardian into play.
  */
-import { CARDS, CHAIN_MAX, HAND_SIZE, cardsFor, handLimitFor, isExposureMode, isPrepareAct, isSlimMode, isV2Mode, isWarlockMode } from './cards.js?v=0041589';
-import { drawCards } from './state.js?v=0041589';
+import { CARDS, CHAIN_MAX, HAND_SIZE, cardsFor, handLimitFor, isExposureMode, isFirstLight, isPrepareAct, isSlimMode, isV2Mode, isWarlockMode } from './cards.js?v=f54bb1c';
+import { drawCards } from './state.js?v=f54bb1c';
 
 /** The cards a Guardian may guard. */
 const GUARDABLE = ['heart', 'knight', 'maniac', 'angel', 'avengingangel', 'lantern', 'portal', 'resolve', 'warlock', 'jailer', 'summoned'];
@@ -56,6 +56,13 @@ const pa = (s) => isPrepareAct(s.settings?.mode);
  * no attacker is lost. The first exposure ends the turn at once (`play`). Rally never readies a Heart (as in the Warlock mode). A hit that reaches a spent Heart wins, as in the Warlock mode.
  */
 export const exposure = (s) => isExposureMode(s.settings?.mode);
+/**
+ * First Light (18 Dec 2026, experimental; the designer's brief README-First-Light.md): the Warlock mode with exactly two changes. (1) Setup: after the shuffle and
+ * before the deal, each player's second Angel (`<seat>-angel-2`) leaves their pile and stands ready on their side beside the starting Guardian (`initialize`).
+ * (2) Wind inserts: a spell may go into the lowest empty slot or any slot above it; an occupied slot slides that spell and the ones right after it, up to the
+ * first gap, one slot down (`windMoves`, the wind branch of `play`). Everything else is the Warlock mode.
+ */
+export const firstLight = (s) => isFirstLight(s.settings?.mode);
 /** Revision two: deliberate slot choice and Recover paid with Magic. Missing revision replays the original exposure rules. */
 export const deliberateChain = (s) => exposure(s) && s.settings.exposureRevision >= 2;
 export const recoverAction = (s) => deliberateChain(s) ? 'chain' : 'field';
@@ -218,8 +225,12 @@ const bonusTargets = (s, b) => { const c = locate(s, b.cardId)?.card; return c ?
 // ---- setup -------------------------------------------------------------------------------------------------------------------------------
 /** Deal the opening position onto a blank game: a Guardian guarding each Heart, five cards each, then the first turn. */
 export function initialize(s) {
+  if (firstLight(s)) for (const p of s.players) {      // First Light: the second Angel leaves the shuffled pile (the rest keep their order) and starts in play, ready
+    const i = p.deck.findIndex((c) => c.id === `${p.idx}-angel-2`);
+    if (i >= 0) p.field.push(...p.deck.splice(i, 1));
+  }
   for (const p of s.players) {
-    p.field.push({ id: `${p.idx}-guardian-s0`, key: 'guardian', owner: p.idx, guards: p.hearts[0].id });
+    p.field.unshift({ id: `${p.idx}-guardian-s0`, key: 'guardian', owner: p.idx, guards: p.hearts[0].id });      // (first on the side: First Light's Angel stands beside it)
     drawCards(s, p, HAND_SIZE);
     if (warlockMode(s)) p.hand.push({ id: `${p.idx}-warlock-s0`, key: 'warlock', owner: p.idx });      // Warlock mode: your Warlock starts in your hand, outside the deck
   }
@@ -247,12 +258,22 @@ const freeSlot = (s, p) => (warlockMode(s) ? [0, 1, 2].find((k) => !p.chain.some
 const stampSlots = (p) => p.chain.forEach((c, i) => { c.slot ??= i; });
 /** Winding `c`: any empty slot in revision-two Chain Exposure, otherwise the next free slot; the spells already wound keep their order (and their slots). `pos` is that slot; `order`, `rearranged` and `keys` describe the result, `keys` in resolving order. */
 const windMoves = (s, p, c) => {
+  if (firstLight(s)) return [0, 1, 2].filter((pos) => pos <= freeSlot(s, p)).map((pos) => { const pushes = pushed(p, pos); return {
+    type: 'wind', id: `wind:${c.id}:${pos}`, cardId: c.id, pos, pushes,
+    order: p.chain.map((x) => x.id), rearranged: false,
+    keys: [...p.chain.map((x) => ({ key: x.key, slot: slotOf(p, x) + (pushes.includes(x.id) ? 1 : 0) })), { key: c.key, slot: pos }].sort((a, b) => a.slot - b.slot).map((x) => x.key).join(),
+  }; });
   if (deliberateChain(s)) return [0, 1, 2].filter(pos => !p.chain.some(x => slotOf(p, x) === pos)).map(pos => ({
     type: 'wind', id: `wind:${c.id}:${pos}`, cardId: c.id, pos,
     order: p.chain.map(x => x.id), rearranged: false,
     keys: [...p.chain.map(x => ({ ...x, slot: slotOf(p, x) })), { ...c, slot: pos }].sort((a, b) => a.slot - b.slot).map(x => x.key).join(),
   }));
   const pos = freeSlot(s, p), before = p.chain.filter((x) => slotOf(p, x) < pos).map((x) => x.key), after = p.chain.filter((x) => slotOf(p, x) > pos).map((x) => x.key); return [{ type: 'wind', id: `wind:${c.id}`, cardId: c.id, pos, order: p.chain.map((x) => x.id), rearranged: false, keys: [...before, c.key, ...after].join() }]; };
+/**
+ * First Light: the spells that slide one slot down when a spell is wound into slot `pos`: the one in that slot and every one right after it, up to the first
+ * empty slot (the cards beyond that gap stay). Empty when `pos` is empty. In slot order; ids.
+ */
+const pushed = (p, pos) => { const at = (k) => p.chain.find((x) => slotOf(p, x) === k), out = []; for (let k = pos; k < CHAIN_MAX && at(k); k++) out.push(at(k).id); return out; };
 /** Shift: an enemy Guardian, or any spell wound in the enemy's Chain; either goes back to its owner's hand. The enemy's Chain is never the one resolving. */
 function shiftMoves(s, p) {
   const foe = s.players[1 - p.idx];
@@ -595,9 +616,12 @@ function play(state, legal) {
   } else if (legal.type === 'wind') {
     const c = take('hand', legal.cardId);
     if (slim(s) || pa(s)) s.used.prep = true; else s.used.chain = true;
-    if (warlockMode(s)) { stampSlots(p); c.slot = legal.pos; p.chain.splice(p.chain.filter((x) => x.slot < c.slot).length, 0, c); }      // into its slot; the Chain stays in slot order
+    if (warlockMode(s)) stampSlots(p);
+    const pushes = firstLight(s) ? legal.pushes : [];
+    for (const x of p.chain) if (pushes.includes(x.id)) x.slot += 1;      // First Light: the spells from that slot to the first gap slide one slot down, keeping their order
+    if (warlockMode(s)) { c.slot = legal.pos; p.chain.splice(p.chain.filter((x) => x.slot < c.slot).length, 0, c); }      // into its slot; the Chain stays in slot order
     else p.chain.push(c);
-    ev(s, { t: 'wind', id: legal.cardId, slot: legal.pos });
+    ev(s, pushes.length ? { t: 'wind', id: legal.cardId, slot: legal.pos, pushed: pushes } : { t: 'wind', id: legal.cardId, slot: legal.pos });      // `pushed`: First Light, the spells that slid one slot down
   } else if (legal.type === 'release') {
     if (exposure(s)) s.fullRelease = fullChain(s, p.idx);      // Chain Exposure: whether this release qualifies is decided as it begins, and kept while its cards leave the Chain
     s.phase = 'chain'; if (pa(s)) s.used.act = true; else if (!slim(s)) s.used.chain = true;      // Warlock-Slim: casting is an act, limited only by the Warlock being ready

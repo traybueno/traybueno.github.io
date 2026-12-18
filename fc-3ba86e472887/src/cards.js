@@ -98,17 +98,21 @@ export const MODES = {
   'one-move': { name: 'One Move', blurb: 'One move a turn: play a card, use a ready one, or Rest.', archived: true },
   // 15 Dec 2026 (studies/2026-12-15-payoff-arc): the Warlock mode with a new way to win, offered for a playtest beside the other modes (`experimental`). Built on V2 first; moved onto the Warlock mode the same day (designer: V2 was the wrong base)
   'chain-exposure': { name: 'Chain Exposure (test)', blurb: 'Experimental Warlock: choose your spell slots. Recover uses Magic. A ready Heart can’t be hit. Cast a full Chain to the end to expose the enemy Heart for good; your turn ends, then one hit wins.', experimental: true, archived: true },
+  // 18 Dec 2026 (designer brief README-First-Light.md): the Warlock mode with two changes, offered as the newest experimental mode
+  'first-light': { name: 'First Light (test)', blurb: 'Experimental Warlock: each player starts with an Angel in play. A new spell can go into any Chain slot up to the first empty one, pushing the spells there down.', experimental: true },
 };
 /** Does `mode` play Warlock V2's cards (V2 itself, or Warlock-Slim, which is V2 with a different turn)? */
 export const isV2Mode = (mode) => mode === 'warlock2' || mode === 'warlock-slim';
 /** Chain Exposure (15 Dec 2026, studies/2026-12-15-payoff-arc): the Warlock deck, with a new Heart objective and revision-two preparation/recovery (rules.js `exposure`). */
 export const isExposureMode = (mode) => mode === 'chain-exposure';
+/** First Light (18 Dec 2026, experimental): the Warlock mode, except each player starts with their second Angel in play, and a spell may be inserted into the Chain (rules.js `firstLight`). */
+export const isFirstLight = (mode) => mode === 'first-light';
 /** Warlock-Slim (7 Dec 2026, designer): V2 with one preparation a turn and no limit on acting but readiness. */
 export const isSlimMode = (mode) => mode === 'warlock-slim';
 /** Is `mode` one of the Warlock modes (`warlock`; `warlock2`, which is the Warlock mode plus the changes behind `v2` in rules.js; or `warlock-slim`)? */
 export const isWarlockMode = (mode) => isWarlockBase(mode) || isPrepareAct(mode) || isV2Mode(mode);
 /** Does `mode` play the Warlock mode's own deck, cards and turn (the Warlock mode itself, or Chain Exposure, which revises the Heart objective and Magic choices)? A front end asks this for the Warlock card's words (Cast, Deploy). */
-export const isWarlockBase = (mode) => mode === 'warlock' || isExposureMode(mode);
+export const isWarlockBase = (mode) => mode === 'warlock' || isExposureMode(mode) || isFirstLight(mode);      // (First Light: the Warlock mode's deck, cards and turn too)
 /** Prepare & Act (10 Dec 2026, designer): the Warlock mode's cards and deck with a turn of one Prepare (deploy any card) and one Act (attack, release or rest), and a Guardian that stays when its card leaves play. */
 export const isPrepareAct = (mode) => mode === 'prepare-act';
 /** The Warlock mode's deck (3 Dec 2026): the original less one Fireball, plus two Encores and one Finders Keepers, 28 cards. Each player's Warlock starts in hand, outside the deck. */
@@ -197,7 +201,7 @@ const ONEMOVE_CARDS = {
 const ONEMOVE_ALL = Object.fromEntries(Object.entries(CARDS).map(([key, c]) => [key, { ...c, ...ONEMOVE_CARDS[key] }]));
 /** What Prepare & Act prints differently from the Warlock mode: Recover is called Rest. */
 const PA_ALL = { ...WARLOCK_ALL, resolve: { ...WARLOCK_ALL.resolve, text: 'Your Rest readies all your creatures.' } };
-export const cardsFor = (mode = DEFAULT_MODE) => (mode === 'one-move' ? ONEMOVE_ALL : isPrepareAct(mode) ? PA_ALL : mode === 'simple-tokyo' ? SIMPLE_ALL : mode === 'warlock' ? WARLOCK_ALL : mode === 'warlock2' ? WARLOCK2_ALL : mode === 'warlock-slim' ? SLIM_ALL : isExposureMode(mode) ? EXPOSURE_ALL : CARDS);
+export const cardsFor = (mode = DEFAULT_MODE) => (mode === 'one-move' ? ONEMOVE_ALL : isPrepareAct(mode) ? PA_ALL : mode === 'simple-tokyo' ? SIMPLE_ALL : mode === 'warlock' || isFirstLight(mode) ? WARLOCK_ALL : mode === 'warlock2' ? WARLOCK2_ALL : mode === 'warlock-slim' ? SLIM_ALL : isExposureMode(mode) ? EXPOSURE_ALL : CARDS);
 
 /** The reference card of simple-tokyo, in the same shape as `REFERENCE`. */
 const REFERENCE_SIMPLE = {
@@ -255,6 +259,18 @@ const REFERENCE_WARLOCK = {
       { topic: 'pile', text: 'With your pile empty, nothing of yours is guarded.' },
     ],
   },      // no `goal` and no "only Knights and Maniacs attack" (10 Dec 2026, designer: the cards speak for themselves)
+};
+/**
+ * First Light (18 Dec 2026, experimental): the Warlock mode's card with the two changes. Magic's Deploy names where a spell may go, and the note says each
+ * player starts with an Angel in play. Every other line is the Warlock mode's.
+ */
+const REFERENCE_FIRST_LIGHT = {
+  turn: {
+    ...REFERENCE_WARLOCK.turn,
+    steps: REFERENCE_WARLOCK.turn.steps.map((st) => (st.topic !== 'actions' ? st : { ...st, actions: st.actions.map((a) => (a.topic !== 'chain' ? a : { ...a, options: ['Deploy (a spell, into the first free slot or any slot above it; the spells there slide down)', a.options[1]] })) })),
+    note: 'You start with an Angel in play and your Chain Warlock in hand. Deploy it with Battle. Card effects never use Battle or Magic.',
+  },
+  cards: REFERENCE_WARLOCK.cards,
 };
 /**
  * The reference card of Prepare & Act (10 Dec 2026, designer): one Prepare box (deploy any card: onto the table, or a spell into the Chain) and one Act box
@@ -392,4 +408,4 @@ const REFERENCE_ONEMOVE = {
   },
 };
 /** The reference card of a mode: `REFERENCE` for the original game. */
-export const referenceFor = (mode = DEFAULT_MODE) => (mode === 'one-move' ? REFERENCE_ONEMOVE : isPrepareAct(mode) ? REFERENCE_PA : mode === 'simple-tokyo' ? REFERENCE_SIMPLE : mode === 'warlock' ? REFERENCE_WARLOCK : mode === 'warlock2' ? REFERENCE_WARLOCK2 : mode === 'warlock-slim' ? REFERENCE_SLIM : isExposureMode(mode) ? REFERENCE_EXPOSURE : REFERENCE);
+export const referenceFor = (mode = DEFAULT_MODE) => (mode === 'one-move' ? REFERENCE_ONEMOVE : isPrepareAct(mode) ? REFERENCE_PA : mode === 'simple-tokyo' ? REFERENCE_SIMPLE : mode === 'warlock' ? REFERENCE_WARLOCK : isFirstLight(mode) ? REFERENCE_FIRST_LIGHT : mode === 'warlock2' ? REFERENCE_WARLOCK2 : mode === 'warlock-slim' ? REFERENCE_SLIM : isExposureMode(mode) ? REFERENCE_EXPOSURE : REFERENCE);

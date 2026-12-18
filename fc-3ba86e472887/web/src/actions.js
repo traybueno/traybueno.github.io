@@ -6,7 +6,7 @@
  *   drop    a place a source can be dropped: a card, a Chain slot, a discard pile, or the player's own field
  *   step    what happens after a drop: commit the one move left, or ask for a second choice
  */
-import { locate, CARDS, cardName, isSlimMode, isPrepareAct, isV2Mode, isWarlockBase, isExposureMode, deliberateChain, isOneMove } from '../../src/index.js?v=0041589';
+import { locate, CARDS, cardName, isSlimMode, isPrepareAct, isV2Mode, isWarlockBase, isExposureMode, isFirstLight, deliberateChain, isOneMove } from '../../src/index.js?v=f54bb1c';
 
 export const dropKey = {
   card: (id) => `card:${id}`,
@@ -45,7 +45,7 @@ export function dropOf(view, move, seat, { open = false } = {}) {
   switch (move.type) {
     case 'deploy': return move.dest === 'guard' ? { type: 'card', id: move.targetId } : { type: 'field' };
     case 'reguard': return move.dest === 'none' ? { type: 'field' } : { type: 'card', id: move.targetId };
-    case 'wind': return { type: 'slot', owner: seat, index: move.pos };
+    case 'wind': return { type: 'slot', owner: seat, index: move.pos };      // (First Light: an occupied slot too, to insert before its spell)
     case 'ready': return { type: 'field' };                             // simple-tokyo: a spent creature readies itself where it stands
     case 'summoned': return move.targetId ? { type: 'card', id: move.targetId } : { type: 'field' };      // Warlock V2: onto what it attacks, or onto your side to enter play without attacking
     case 'behind': return { type: 'field' };                            // never dragged: the front end plays it by itself when it is the head of the Chain
@@ -67,7 +67,7 @@ export function dropsOf(view, sourceMoves, seat, { open = false } = {}) {
   // The engine offers one winding where two would leave the same Chain (a Fireball wound beside a Fireball: in front or behind is the same Chain), so only
   // the first of those slots would be a place to drop. Every slot that gives the same Chain as an offered winding takes that winding.
   const winds = sourceMoves.filter((m) => m.type === 'wind');
-  if (winds.length && !deliberateChain(view) && view.players[seat].chain.every((c, i) => (c.slot ?? i) === i)) {      // (not with an empty slot above a full one, Warlock mode: then only the slot it is wound into takes it)
+  if (winds.length && !deliberateChain(view) && !isFirstLight(view.settings?.mode) && view.players[seat].chain.every((c, i) => (c.slot ?? i) === i)) {      // (not with an empty slot above a full one, Warlock mode: then only the slot it is wound into takes it)
     const chain = view.players[seat].chain.map((c) => c.key), key = locate(view, winds[0].cardId)?.card.key;
     for (let pos = 0; pos <= chain.length; pos++) {
       const k = dropKey.slot(seat, pos); if (out.has(k)) continue;
@@ -98,7 +98,8 @@ function phrase(view, m) {
     case 'reguard': return ['another of your cards', 'to guard it instead'];
     case 'attack': return ['an enemy card', 'to attack it'];
     case 'ready': return ['your side of the table', 'to ready it'];
-    case 'wind': return ['a Chain slot', isSlimMode(view.settings?.mode) || isPrepareAct(view.settings?.mode) || isWarlockBase(view.settings?.mode) ? 'to deploy it' : 'to wind it'];
+    case 'wind': if (isFirstLight(view.settings?.mode)) return ['a Chain slot (onto a spell to go in front of it)', 'to deploy it'];
+      return ['a Chain slot', isSlimMode(view.settings?.mode) || isPrepareAct(view.settings?.mode) || isWarlockBase(view.settings?.mode) ? 'to deploy it' : 'to wind it'];
     case 'fireball': return ['a card', 'to hit it'];
     case 'shift': return [zone() === 'chain' ? 'a spell in their Chain' : 'an enemy Guardian', 'to send it back to their hand'];
     case 'kiss': return ['a card', 'to take it'];                     // the open piles and the Chains show which (kept to one line: the banner sits between the open piles)
@@ -153,7 +154,7 @@ export function nextStep(moves, { askVia = false } = {}) {
   if (targets.length > 1) return { kind: 'card', options: targets.map((id) => ({ id, moves: moves.filter((m) => m.targetId === id) })) };
   const dests = distinct(moves.map(destCard));
   if (dests.length > 1) return { kind: 'dest', options: dests.map((id) => ({ id, moves: moves.filter((m) => destCard(m) === id) })) };
-  if (moves.every((m) => m.type === 'wind')) {
+  if (moves.every((m) => m.type === 'wind' && !m.pushes)) {      // (First Light offers one wind per slot, never an arrangement: no keep-or-swap)
     const keep = moves.find((m) => !m.rearranged), swap = moves.find((m) => m.rearranged);
     if (keep && swap) return { kind: 'arrange', keep, swap, others: swap.order };
   }

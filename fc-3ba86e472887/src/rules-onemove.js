@@ -18,8 +18,8 @@
  * Assumed where the design said nothing (docs/RULES.md "Game mode: One Move"): Fireball hits only enemy cards; the second Knight of a pair attacks any
  * target it can reach; a Jailer's hold moves with its next attack; Finders Keepers can't take a Warlock (not a creature).
  */
-import { cardsFor, CHAIN_MAX, HAND_SIZE } from './cards.js?v=0041589';
-import { drawCards } from './state.js?v=0041589';
+import { cardsFor, CHAIN_MAX, HAND_SIZE } from './cards.js?v=f54bb1c';
+import { drawCards } from './state.js?v=f54bb1c';
 
 export const MODE = 'one-move';
 const PRINTED = cardsFor(MODE);

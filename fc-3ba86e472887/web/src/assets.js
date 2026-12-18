@@ -1,7 +1,7 @@
 /** The supplied card art: one blank face per card key (the engine's `CARDS` keys; frame and picture, no words), with the engine's name, type and text drawn on it (face.js), and one card back. */
 import * as THREE from 'three';
-import { CARDS, MODES, DEFAULT_MODE, cardsFor } from '../../src/index.js?v=0041589';
-import { drawFace, FONT } from './face.js?v=0041589';
+import { CARDS, MODES, DEFAULT_MODE, cardsFor } from '../../src/index.js?v=f54bb1c';
+import { drawFace, FONT } from './face.js?v=f54bb1c';
 
 const BASE = new URL('../assets/cards/', import.meta.url);
 /** Engine card key -> blank image file (without .png). The Berserker is the `maniac` card. */

@@ -1,11 +1,11 @@
 /** Field + Chain, Restricted: the whole public surface of the engine. */
-import { DEFAULT_MODE, MODES, cardsFor, deckFor, isWarlockMode, isExposureMode } from './cards.js?v=0041589';
-import { blankGame, viewFor } from './state.js?v=0041589';
-import * as original from './rules.js?v=0041589';
-import * as simple from './rules-simple.js?v=0041589';
-import * as onemove from './rules-onemove.js?v=0041589';
+import { DEFAULT_MODE, MODES, cardsFor, deckFor, isWarlockMode, isExposureMode } from './cards.js?v=f54bb1c';
+import { blankGame, viewFor } from './state.js?v=f54bb1c';
+import * as original from './rules.js?v=f54bb1c';
+import * as simple from './rules-simple.js?v=f54bb1c';
+import * as onemove from './rules-onemove.js?v=f54bb1c';
 
-export { CARDS, DECK, CHAIN_MAX, HAND_SIZE, REFERENCE, MODES, DEFAULT_MODE, cardsFor, referenceFor, deckFor, isWarlockMode, isV2Mode, isSlimMode, isPrepareAct, isExposureMode, isWarlockBase, handLimitFor } from './cards.js?v=0041589';
+export { CARDS, DECK, CHAIN_MAX, HAND_SIZE, REFERENCE, MODES, DEFAULT_MODE, cardsFor, referenceFor, deckFor, isWarlockMode, isV2Mode, isSlimMode, isPrepareAct, isExposureMode, isWarlockBase, isFirstLight, handLimitFor } from './cards.js?v=f54bb1c';
 export { viewFor };
 /** These read only the card itself or where it lies, so they are the same in every mode. */
 export const { locate, canAttack, inPlay, isCreature, kindOf, INSTANTS, offenceLeft } = original;
@@ -44,7 +44,7 @@ export const isBound = (s, c) => (isOneMove(s) ? onemove.isBound(s, c) : origina
 /** Warlock V2: a player already holding this many cards or more skips their draw, with a 'full' event; null in the other modes, which have no limit. */
 export const handLimit = (s) => original.handLimit(s);
 /** The release preview and check (pure queries; docs/API.md): what releasing now surely costs your own side, and what could finish your Heart on the enemy's next turn. */
-export const { releaseCost, heartThreats, deliberateChain, recoverAction } = original;
+export const { releaseCost, heartThreats, deliberateChain, recoverAction, firstLight } = original;
 /** Chain Exposure (docs/API.md): are all three of a seat's Chain slots filled (`fullChain`), and would releasing now expose the enemy Heart (`releaseExposes`)? Pure queries on public cards; `releaseExposes` is false in every other mode. */
 export const fullChain = (s, seat) => original.fullChain(s, seat);
 export const releaseExposes = (s, seat) => original.releaseExposes(s, seat);

@@ -4,23 +4,23 @@
  *
  * You play seat 0 against a bot at seat 1 (src/bot.js; pick Squire, Knight or Warlock on the start screen). `?vs=hotseat` plays two humans on one screen
  * instead, with a cover between turns. `?vs=bots&bot0=squire|knight|warlock&bot1=...` (or Developer tools › Watch two bots on the title screen, which also picks the game mode) lets two bots play each other
- * while you watch from seat 0 (`?mode=` names the mode, `?seat=1` flips the view); `?learn` opens Learn to play (tutorial.js); `?vs=anim` is the animation board (made-up positions and a menu of effects to replay, see animboard.js); the Bot vs Bot game's compact log is `fcLog()` in the console. Dev aids: ?bot=squire|knight|warlock skips the start screen, ?seed=N picks the deal, ?plies=K plays K random
+ * while you watch from seat 0 (`?mode=` names the mode, `?seat=1` flips the view); `?learn` opens Learn to play (tutorial.js; `?learn=warlock` the Warlock lesson, otherwise the lesson of `?mode=`); `?vs=anim` is the animation board (made-up positions and a menu of effects to replay, see animboard.js); the Bot vs Bot game's compact log is `fcLog()` in the console. Dev aids: ?bot=squire|knight|warlock skips the start screen, ?seed=N picks the deal, ?plies=K plays K random
  * legal moves first (a mid-game position to try things on), ?seat=0|1 fixes who is looking, key N deals a new game.
  */
-import { newGame as dealGame, legalMoves, apply, viewFor, CARDS, MODES, DEFAULT_MODE, modeOf, referenceFor, caster, isWarlockMode, isV2Mode, isSlimMode, isPrepareAct, isOneMove, isExposureMode, isWarlockBase, actors, releaseCost, releaseExposes, recoverAction, heartThreats, locate, cardName } from '../../src/index.js?v=0041589';
-import { loadArt } from './assets.js?v=0041589';
-import { Scene } from './scene.js?v=0041589';
-import { Input } from './input.js?v=0041589';
-import { createSound } from './sound.js?v=0041589';
-import { createMusic } from './music.js?v=0041589';
-import { createUI } from './ui.js?v=0041589';
-import { PROFILES, BOT_VERSION } from './bot.js?v=0041589';
-import { createBots } from './botclient.js?v=0041589';
-import { MatchLog, turnGuard } from './match.js?v=0041589';
-import { saveGame, savedGames, clearGames, gameFileName } from './gamelog.js?v=0041589';
-import { SCENARIOS, build, stepMove } from './animboard.js?v=0041589';
-import { STORY, EXPOSURE_STORY, Tutor, buildLesson } from './tutorial.js?v=0041589';
-import { createGuide } from './guide.js?v=0041589';
+import { newGame as dealGame, legalMoves, apply, viewFor, CARDS, MODES, DEFAULT_MODE, modeOf, referenceFor, caster, isWarlockMode, isV2Mode, isSlimMode, isPrepareAct, isOneMove, isExposureMode, isFirstLight, isWarlockBase, actors, releaseCost, releaseExposes, recoverAction, heartThreats, locate, cardName } from '../../src/index.js?v=f54bb1c';
+import { loadArt } from './assets.js?v=f54bb1c';
+import { Scene } from './scene.js?v=f54bb1c';
+import { Input } from './input.js?v=f54bb1c';
+import { createSound } from './sound.js?v=f54bb1c';
+import { createMusic } from './music.js?v=f54bb1c';
+import { createUI } from './ui.js?v=f54bb1c';
+import { PROFILES, BOT_VERSION } from './bot.js?v=f54bb1c';
+import { createBots } from './botclient.js?v=f54bb1c';
+import { MatchLog, turnGuard } from './match.js?v=f54bb1c';
+import { saveGame, savedGames, clearGames, gameFileName } from './gamelog.js?v=f54bb1c';
+import { SCENARIOS, build, stepMove } from './animboard.js?v=f54bb1c';
+import { STORY, EXPOSURE_STORY, LESSONS, Tutor, buildLesson } from './tutorial.js?v=f54bb1c';
+import { createGuide } from './guide.js?v=f54bb1c';
 
 const params = new URLSearchParams(location.search);
 const hotseat = params.get('vs') === 'hotseat', watch = params.get('vs') === 'bots', anim = params.get('vs') === 'anim';
@@ -61,6 +61,7 @@ try {
 
   let guard = null;                                                         // Bot vs Bot: stops a match that is going nowhere (match.js)
   let tutor = null;                                                         // Learn to play (tutorial.js): the story being played, if any
+  let lessonMode = null;                                                    // the mode of the lesson being played (Original or Warlock): Start over and Play the Squire keep it
   let game, viewer, bots = null, log = null, rec = null, recId = null, recTitle = '', recAt = 0, gather = null, gatherHeld = null, botTimer = null, autoTimer = null, gatherTimer = null, botMoves = 0, overTimer = null, note = '', noteTimer = null, paused = false;
   const SPEEDS = { normal: 1, fast: 0.55, off: 0 };
   let speed = (() => { try { return SPEEDS[localStorage.getItem('fc-speed')] !== undefined ? localStorage.getItem('fc-speed') : 'normal'; } catch { return 'normal'; } })();
@@ -162,7 +163,7 @@ try {
   function hint() {
     let text = input.hintText;
     if (anim) text = note;                                                    // the animation board has no guidance, only the lines the motion itself says
-    else if (tutor && game.phase !== 'over') text = (!botsTurn() && input.choice && text) || tutor.text(game) || note;      // the story's line wins (it already says what happened); only the second part of a two-part choice (the card to take, the card to guard) says its own line
+    else if (tutor && game.phase !== 'over') text = (!botsTurn() && (input.choice || input.gathered) && text) || tutor.text(game) || note;      // the story's line wins (it already says what happened); only the second part of a two-part choice (the card to take, the card to guard), or a Witch's Kiss held up over its cards, says its own short line, so the long one doesn't cover the cards
     else if (note) text = note;                                               // a line about what just happened wins over guidance for a moment
     else if (botsTurn()) text = `${name()}’s turn`;
     else if (!text && isOneMove(game)) text = oneMoveHint();
@@ -172,7 +173,7 @@ try {
       const say = (c) => (c.key === 'shadow' ? 'Shadow Step: drag one of your attackers onto what it attacks, or Skip.' : c.key === 'summoned' ? 'Summoned Knight: drag it onto what it attacks, or onto your side to enter without attacking, or Skip.' : c.key === 'behind' ? 'Behind You hits every unguarded creature, yours too.' : `${cardName(game, c.key)} is up.`);
       text = head ? (again ? `Encore casts ${cardName(game, again.key)} again. ${again.key === 'shadow' || again.key === 'behind' ? say(again) : ''}`.trim() : head.key === 'encore' ? topEncore() : head.key === 'finders' && !legalMoves(game).some((m) => m.type === 'finders') ? 'Finders Keepers only takes when it is third: Skip.' : say(head)) : ''; } }
     else if (!text && (text = v2Warning() || exposureWarning())) { /* Warlock V2: the release preview, or check; Chain Exposure: a full Chain */ }
-    else if (!text && isWarlockMode(modeOf(game)) && game.phase === 'play' && game.turn === viewer && !game.used.chain && !game.used.act && game.players[viewer].chain.length && !caster(game, viewer)) text = slim() ? slimNoCaster() : game.players[viewer].field.some((c) => c.key === 'warlock') ? (recoverAction(game) === 'chain' ? 'Your Warlock is spent. Recover uses Magic: ready it now to cast on a later turn.' : `Your Warlock is spent: ${isPrepareAct(modeOf(game)) ? 'Rest' : 'Recover'} readies it, then it can ${isWarlockBase(modeOf(game)) ? 'cast your spells' : 'release your Chain'}.`) : `Deploy your Warlock to ${modeOf(game) === 'warlock' ? 'cast your spells' : 'release your Chain'}.`;
+    else if (!text && isWarlockMode(modeOf(game)) && game.phase === 'play' && game.turn === viewer && !game.used.chain && !game.used.act && game.players[viewer].chain.length && !caster(game, viewer)) text = slim() ? slimNoCaster() : game.players[viewer].field.some((c) => c.key === 'warlock') ? (recoverAction(game) === 'chain' ? 'Your Warlock is spent. Recover uses Magic: ready it now to cast on a later turn.' : `Your Warlock is spent: ${isPrepareAct(modeOf(game)) ? 'Rest' : 'Recover'} readies it, then it can ${isWarlockBase(modeOf(game)) ? 'cast your spells' : 'release your Chain'}.`) : `Deploy your Warlock to ${modeOf(game) === 'warlock' || isFirstLight(modeOf(game)) ? 'cast your spells' : 'release your Chain'}.`;
     else if (!text && game.phase === 'bonus') text = 'Attack again, or Skip.';
     if (text && !note && !tutor && !anim && !botsTurn() && game.phase === 'chain' && game.turn === viewer && releaseExposes(game, viewer)) text = `${text} Full Chain: when it finishes, their Heart is exposed and your turn ends.`;      // Chain Exposure (the engine's query, true all through a release that began full)
     ui.hint(text, { prompt: !!note || !!tutor || (!anim && !botsTurn()) });              // what just happened, and what to tap next, stand out in the middle of the table; "Opponent's turn" stays in the corner
@@ -222,7 +223,8 @@ try {
     ui.cont(tutor?.telling(game) && !paused ? () => { tutor.next(game); sync(); } : null);      // Learn to play: a line to read waits for Continue (the opponent waits too)
     scene.show(view, viewer, { snap, gather, held: gatherHeld, events: animate ? view.events : null }); input.setContext({ view, moves, seat: viewer, actors: moves.length && slim() ? actors(game) : [] });
     buttons(); turnStatus(); hint();
-    if (!animate && isV2Mode(modeOf(game)) && game.phase !== 'over' && !botsTurn() && heartThreats(game, viewer).length) scene.flash(game.players[viewer].hearts[0].id);      // Warlock V2: check, as a glow on your Heart guide.set(!!tutor && !paused && (moves.length > 0 || tutor.telling(game)));
+    if (!animate && isV2Mode(modeOf(game)) && game.phase !== 'over' && !botsTurn() && heartThreats(game, viewer).length) scene.flash(game.players[viewer].hearts[0].id);      // Warlock V2: check, as a glow on your Heart
+    guide.set(!!tutor && !paused && (moves.length > 0 || tutor.telling(game)));      // Learn to play's demonstration mouse (off by accident from 5 Dec to 18 Dec 2026: this call had slipped into the comment above)
     document.title = anim ? 'Field + Chain · Animation board' : `Field + Chain · ${watch ? `Bot ${game.turn + 1}` : botsTurn() ? 'Opponent' : 'Your'} turn`;
     window.fc = { game, viewer, view, scene, input };
     clearTimeout(botTimer); clearTimeout(autoTimer);
@@ -290,7 +292,7 @@ try {
     if (watch && game.turnNumber !== was.turnNumber) { const stop = guard.turn(game); if (stop) endWatch(`No winner: ${stop.reason === 'turn-limit' ? 'the match ran too long' : 'the match stalled'}`); }
   }
   function start() {
-    tutor = null; ui.lesson(null); ui.cont(null); guide.set(false);
+    tutor = null; lessonMode = null; ui.lesson(null); ui.cont(null); guide.set(false);
     clearTimeout(botTimer); clearTimeout(autoTimer); clearTimeout(overTimer); clearTimeout(noteTimer); note = ''; coverNote = ''; botMoves = 0; gather = gatherHeld = null; music.game(); scene.sound.play('shuffle');
     game = plies ? dealt(seed, plies) : newGame(seed);
     // `?try=<scenario id>` (an animation-board position, animboard.js) is played by hand instead of replayed; a Chain scenario starts with the Chain released.
@@ -305,10 +307,12 @@ try {
     if (plies || tried) sync({ snap: true }); else { scene.clear(); sync({ animate: true }); }       // a new game is dealt: the opening hands are drawn
     if (hotseat && fixedSeat === null) { input.enabled = false; ui.cover(viewer); }
   }
-  /** Learn to play: one pretend game against a rival (tutorial.js). The rival plays the story's script; only the moves the story teaches are offered. */
-  function startStory() {
+  /** The lesson for a game mode: the Original's or the Warlock's (tutorial.js `LESSONS`); the archived Chain Exposure keeps its own; any other mode, the Original's. */
+  const lessonFor = (m) => LESSONS[m] ?? (isExposureMode(m) ? EXPOSURE_STORY : isFirstLight(m) ? LESSONS.warlock : STORY);      // (First Light, experimental: the Warlock lesson; its two changes are on its reference card)
+  /** Learn to play: one pretend game against a rival (tutorial.js), in the mode picked (`m`; the last lesson's on Start over). The rival plays the story's script; only the moves the story teaches are offered. */
+  function startStory(m = lessonMode ?? mode) {
     clearTimeout(botTimer); clearTimeout(autoTimer); clearTimeout(overTimer); clearTimeout(noteTimer); note = ''; botMoves = 0; gather = gatherHeld = null; music.game(); scene.sound.play('shuffle');
-    const lesson = isExposureMode(mode) ? EXPOSURE_STORY : STORY; tutor = new Tutor(lesson); game = buildLesson(lesson); viewer = HUMAN; const foe = tutor.foe(); seatBots({ move: async (g) => foe.move(g) }); log = null; rec = null;
+    lessonMode = m; const lesson = lessonFor(m); tutor = new Tutor(lesson); game = buildLesson(lesson); viewer = HUMAN; const foe = tutor.foe(); seatBots({ move: async (g) => foe.move(g) }); log = null; rec = null;
     ui.hideTitle(); ui.clearWin(); ui.closePanels(); ui.menuButton(true); paused = false; input.enabled = true;
     scene.fx.flush(); scene.clear(); sync({ animate: true });       // as a game is dealt: the opening hands are drawn (buildLesson gives the draw events)
   }
@@ -317,7 +321,7 @@ try {
     sync({ animate: true }); input.enabled = false; guide.set(false);
     overTimer = setTimeout(() => ui.lessonDone({
       title: 'You win', text: tutor.story.outro, next: 'Play the Squire', back: 'Title',
-      onNext: () => { profileId = 'squire'; start(); }, onBack: () => toTitle(),
+      onNext: () => { profileId = 'squire'; if (OFFERED[lessonMode]) { mode = lessonMode; try { localStorage.setItem('fc-mode', mode); } catch { /* storage may be unavailable */ } } start(); }, onBack: () => toTitle(),      // the real game is played in the mode just learned
     }), 1100 * scene.fx.k + 300);       // a moment for the last blow to be seen
   }
   /** The title screen: pick an opponent (nothing starts), then Start game deals. Settings and the developer tools open from its two small links. */
@@ -330,7 +334,8 @@ try {
       onMode: (id) => { mode = id; try { localStorage.setItem('fc-mode', id); } catch { /* storage may be unavailable */ } game = newGame(seed); sync({ snap: true }); },      // the table behind the title is dealt again in that mode
       onLeave: () => music.hush(0.9),                                        // Start game pressed: the menu track falls away into the dark beat
       onStart: (id) => { profileId = id; start(); },
-      onLearn: () => startStory(),
+      onLearn: (m) => startStory(m ?? mode),
+      lessons: Object.keys(LESSONS).filter((m) => OFFERED[m]).map((m) => [m, MODES[m].name, m === 'original' ? 'The first game: a Field action and a Chain action each turn.' : 'Your Chain Warlock casts your spells: Battle and Magic each turn.']),      // Learn to play asks which game first
       dev: [
         ['Watch two bots', () => { location.search = '?vs=bots'; }, 'Any game mode, a bot for each side'],
         ['Animation board', () => { location.search = '?vs=anim'; }, 'Replay every effect on a set board'],
@@ -343,7 +348,7 @@ try {
   function toTitle() {
     if (anim || watch || hotseat || params.has('bot') || params.has('learn') || plies) { location.search = ''; return; }
     clearTimeout(botTimer); clearTimeout(autoTimer); clearTimeout(overTimer); clearTimeout(noteTimer); note = ''; paused = false;
-    tutor = null; ui.lesson(null); ui.cont(null); guide.set(false); ui.clearWin(); seatBots(null);
+    tutor = null; lessonMode = null; ui.lesson(null); ui.cont(null); guide.set(false); ui.clearWin(); seatBots(null);
     scene.fx.flush(); scene.clear(); input.enabled = true; gather = gatherHeld = null;
     game = newGame(seed); viewer = HUMAN; sync({ snap: true }); choose();
   }
@@ -468,7 +473,7 @@ try {
 
   if (anim) startAnim();
   else if (watch && params.has('bot0') && params.has('bot1')) start(); else if (watch) { game = newGame(seed); viewer = fixedSeat ?? 0; sync({ snap: true }); chooseWatch(); }
-  else if (params.has('learn')) { game = newGame(seed); startStory(); }
+  else if (params.has('learn')) { game = newGame(seed); startStory(LESSONS[params.get('learn')] ? params.get('learn') : mode); }      // `?learn=warlock` (or `?learn` with `?mode=`)
   else if (hotseat || params.has('bot') || plies) start(); else { game = newGame(seed); viewer = HUMAN; sync({ snap: true }); choose(); }
   // A game that starts straight from the address has no title or chooser to lift the black loading screen (index.html), so it is lifted here.
   if (!ui.onTitle) document.getElementById('boot')?.remove();

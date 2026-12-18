@@ -5,9 +5,9 @@
  * the result shown when the game is over. Plain DOM over the canvas.
  */
 
-import { createRefCard } from './refcard.js?v=0041589';
-import { screenFrame, chainBackdrop, cardFan, ornament } from './title.js?v=0041589';
-import { enterGame, leaveGame } from './phone.js?v=0041589';
+import { createRefCard } from './refcard.js?v=f54bb1c';
+import { screenFrame, chainBackdrop, cardFan, ornament } from './title.js?v=f54bb1c';
+import { enterGame, leaveGame } from './phone.js?v=f54bb1c';
 
 /** `faceOf(key)` is the finished face of a card (the canvas the table's card is textured from), so the preview shows the same words. */
 export function createUI({ faceOf, onButton, onCoverDone, onMenu }) {
@@ -115,7 +115,7 @@ export function createUI({ faceOf, onButton, onCoverDone, onMenu }) {
      * `profiles` is { id: { name, blurb } }; `pick` the opponent shown first; `onPick(id)` remembers a change; `onStart(id)` deals;
      * `settings` as for the settings panel; `dev` is [[label, onClick, sub]].
      */
-    title({ profiles, pick, onPick, onStart, onLeave, settings, dev, onLearn, modes, mode, onMode }) {
+    title({ profiles, pick, onPick, onStart, onLeave, settings, dev, onLearn, lessons, modes, mode, onMode }) {
       let chosen = pick, chosenMode = mode;
       const name = el('h1', 'tname'), word = el('span', 'tword');
       word.append(el('span', '', 'Field'), ornament('orn plus'), el('span', '', 'Chain')); name.append(word);
@@ -134,7 +134,14 @@ export function createUI({ faceOf, onButton, onCoverDone, onMenu }) {
       };
       const go = button('go', 'Start game', null, true);
       go.addEventListener('click', () => { enterGame(); leave(() => onStart(chosen)); });
-      const learn = button('go', 'Learn to play', null, true); learn.addEventListener('click', () => { enterGame(); onClose = null; stack.length = 0; leave(() => onLearn?.()); });
+      // Learn to play asks which game to learn first (18 Dec 2026): `lessons` is [[mode, label, sub]], one lesson per offered mode; with one, it starts at once.
+      const learnIt = (id) => { enterGame(); onClose = null; stack.length = 0; layer.hidden = true; layer.replaceChildren(); leave(() => onLearn?.(id)); };
+      const learn = button('go', 'Learn to play', null, true);
+      learn.addEventListener('click', () => {
+        if (!lessons || lessons.length < 2) { learnIt(lessons?.[0]?.[0]); return; }
+        onClose = null; stack.length = 0;
+        panels.open('Learn to play', el('div', 'pnote', 'Which game would you like to learn?'), column(lessons.map(([id, label, sub]) => [label, () => learnIt(id), sub])), backBtn());
+      });
       const links = el('div', 'tlinks'), sl = el('button', 'plink', 'Settings'), dl = el('button', 'plink', 'Developer tools'); sl.type = dl.type = 'button';
       sl.addEventListener('click', () => { onClose = null; stack.length = 0; settingsPanel(settings); });
       dl.addEventListener('click', () => { onClose = null; stack.length = 0; panels.open('Developer tools', column(dev), backBtn()); });

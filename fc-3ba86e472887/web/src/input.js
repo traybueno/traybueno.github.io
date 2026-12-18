@@ -3,15 +3,18 @@
  * accepted. A drop on a legal target makes that move (asking a second question in place if the move is not yet complete); a drop anywhere else lets
  * the card go back where it came from.
  */
-import { CARDS, isGuarded, locate, cardName, isSlimMode, isWarlockBase } from '../../src/index.js?v=0041589';
-import { analyze, dropsOf, nextStep, dropKey, promptFor, gatherOf } from './actions.js?v=0041589';
-import { fieldZone, pileZone, slotRect, handSpot } from './layout.js?v=0041589';
-import { phone } from './phone.js?v=0041589';
+import { CARDS, isGuarded, locate, cardName, isSlimMode, isWarlockBase } from '../../src/index.js?v=f54bb1c';
+import { analyze, dropsOf, nextStep, dropKey, promptFor, gatherOf } from './actions.js?v=f54bb1c';
+import { fieldZone, pileZone, slotRect, handSpot } from './layout.js?v=f54bb1c';
+import { phone } from './phone.js?v=f54bb1c';
 
 const MOVE_PX = 7;
 const PEEK_MS = 260;                                   // on a phone, a finger held this long on a face-up card shows it big (a phone has no hover)
 const inRect = (p, r, m = 0.5) => Math.abs(p.x - r.x) <= r.w / 2 + m && Math.abs(p.z - r.z) <= r.d / 2 + m;
 const nameOf = (view, id) => { const c = locate(view, id)?.card; return c ? cardName(view, c.key) : 'it'; };
+const SLOTS = ['I', 'II', 'III'];
+/** First Light: where a wind move puts its spell, and the Chain it leaves, from the engine's move (`pos`, `pushes`, `keys`). */
+const landing = (view, m) => `${nameOf(view, m.cardId)} into slot ${SLOTS[m.pos]}${m.pushes.length ? `, sliding ${m.pushes.map((id) => nameOf(view, id)).join(' and ')} down one` : ''}. The Chain will read ${m.keys.split(',').map((k) => cardName(view, k)).join(', ')}.`;
 
 export class Input {
   /** `cb`: { onMove(move), onGather(cardIds | null), onChange(), onPreview(cardKey | null) }. */
@@ -46,7 +49,7 @@ export class Input {
     this.scene.drag = null; this.scene.hover = null; this.scene.press = null;
     this.sel = null; this.drops = null; this.drag = null; this.down = null; this.choice = null; this.focus = null;
     this.buttons = this.allButtons ?? this.buttons;
-    this.scene.setGap(this.seat, null);
+    this.scene.setGap(this.seat, null); this.scene.setPush?.(this.seat, null);
     this.gathered = null; this.cb.onGather(null);
     if (this.auto && this.sources.has(this.auto)) this.pick(this.auto);       // the card the moment is about cannot be put down
     this.refresh();
@@ -147,7 +150,8 @@ export class Input {
 
   hover(ndc, touch = false) {
     const top = this.scene.cardsAt(ndc)[0];
-    if (!touch) this.cb.onPreview(top?.card.key ?? null);              // a big copy of whatever face-up card the pointer is on (a finger on a phone holds still instead: peekAt)
+    const overSlot = this.sel && !this.choice && this.targetAt(ndc, this.sel)?.startsWith('slot:');      // a spell held over a Chain slot: the slot is the point, so no big copy of the spell in it (First Light slides that spell away)
+    if (!touch) this.cb.onPreview(overSlot ? null : top?.card.key ?? null);              // a big copy of whatever face-up card the pointer is on (a finger on a phone holds still instead: peekAt)
     this.scene.hover = top && top.card.key ? { id: top.card.id } : null;      // any face-up card: a small lift, and its preview
     let useful = !!this.sourceAt(ndc);
     if (this.choice) useful = !!this.optionAt(ndc); else if (this.sel) useful = useful || !!this.targetAt(ndc, this.sel);
@@ -160,6 +164,7 @@ export class Input {
   makeRoom(key, x) {
     const d = key && this.drops?.get(key), deploys = d && d.drop.type === 'field' && d.moves.some((m) => m.type === 'deploy');
     this.scene.setGap(this.seat, deploys ? x : null);
+    this.scene.setPush?.(this.seat, d && d.drop.type === 'slot' ? d.moves.find((m) => m.type === 'wind')?.pushes ?? null : null);      // First Light: an occupied slot slides its spells down to show where they will stand
   }
   /** The card is about to be played at `x` on the field: remember where, so it stands there. */
   placed(move, id, x) { if (move.type === 'deploy' && move.dest === 'open' && x !== undefined) this.scene.placing = { owner: this.seat, id, x }; }
@@ -262,6 +267,8 @@ export class Input {
         else w.set(key, sc.rectBracket(fieldZone(1), level));
       }
       this.hintText = this.gathered ? `${nameOf(view, this.sel)}: click the card to take.` : promptFor(view, this.sources.get(this.sel), this.seat);
+      const wind = this.focus && this.drops.get(this.focus)?.moves.find((m) => m.type === 'wind' && m.pushes);      // First Light: the slot under the pointer, and the Chain it would leave
+      if (wind) this.hintText = landing(view, wind);
     } else {
       // on your turn, whatever can be moved is marked, and the marks pulse gently. A Guardian that can only be moved (its one free move a turn, since 19 Nov 2026)
       // is marked only while something else is on offer too, so once both actions and the instants are done the table goes quiet: the turn is yours to end.

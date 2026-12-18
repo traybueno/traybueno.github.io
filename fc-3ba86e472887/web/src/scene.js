@@ -3,14 +3,14 @@
  * moves the cards by springs and draws the corner marks. The scene also answers where the pointer is: which cards are under it, and what point of the table.
  */
 import * as THREE from 'three';
-import { Card, SPRING } from './card.js?v=0041589';
-import { Table } from './table.js?v=0041589';
-import { Overlay } from './overlay.js?v=0041589';
-import { layout, rowIndexAt, VIEW as VIEW_DESK, PHONE_VIEW, TABLE, setPhoneHand } from './layout.js?v=0041589';
-import { phone, phoneArea } from './phone.js?v=0041589';
-import { Fx } from './fx.js?v=0041589';
-import { protector, inForce, affects, hasMagicAngel } from '../../src/index.js?v=0041589';
-import { portalPulse } from './overlay.js?v=0041589';
+import { Card, SPRING } from './card.js?v=f54bb1c';
+import { Table } from './table.js?v=f54bb1c';
+import { Overlay } from './overlay.js?v=f54bb1c';
+import { layout, rowIndexAt, VIEW as VIEW_DESK, PHONE_VIEW, TABLE, setPhoneHand } from './layout.js?v=f54bb1c';
+import { phone, phoneArea } from './phone.js?v=f54bb1c';
+import { Fx } from './fx.js?v=f54bb1c';
+import { protector, inForce, affects, hasMagicAngel } from '../../src/index.js?v=f54bb1c';
+import { portalPulse } from './overlay.js?v=f54bb1c';
 
 const CAMERA_TILT = 23;                                     // degrees off straight-down
 
@@ -90,7 +90,7 @@ export class Scene {
    */
   show(view, viewer, { snap = false, gather = null, held = null, events = null } = {}) {
     if (gather?.length) this.lastGather = gather;           // the cards a Witch's Kiss laid out: the move that takes one fades the others back (fx.js)
-    this.view = view; this.viewer = viewer; this.gather = gather; this.held = held; this.gap = null;
+    this.view = view; this.viewer = viewer; this.gather = gather; this.held = held; this.gap = null; this.push = null;
     const order = this.row.map((r) => r.map((e) => e.id));
     if (this.placing) {                                      // a card dropped on the field takes the place it was dropped at, among the cards already standing
       const { owner, id, x } = this.placing; this.placing = null;
@@ -129,6 +129,18 @@ export class Scene {
     this.gap = gap;
     const L = layout(this.view, this.viewer, { gather: this.gather, held: this.held, order: this.row.map((r) => r.map((e) => e.id)), gap });
     for (const p of L.cards) { const c = this.cards.get(p.id); if (c && p.zone === 'field' && c.base) c.base = p; }
+  }
+  /**
+   * First Light: while a spell is held over an occupied Chain slot, the spells an insertion there would slide (`ids`, the wind move's `pushes`) move one slot
+   * down to show where everything will stand; `null` puts them back. Only the Chain moves.
+   */
+  setPush(owner, ids) {
+    if (!this.view) return;
+    const push = ids?.length ? { owner, ids } : null;
+    if (JSON.stringify(push) === JSON.stringify(this.push ?? null)) return;
+    this.push = push;
+    const L = layout(this.view, this.viewer, { gather: this.gather, held: this.held, order: this.row.map((r) => r.map((e) => e.id)), push });
+    for (const p of L.cards) { const c = this.cards.get(p.id); if (c && p.zone === 'chain' && c.base) c.base = p; }
   }
   applyLayout(snap, spawn) {
     const L = this.layout, seen = new Set();
