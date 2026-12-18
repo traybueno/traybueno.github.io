@@ -3,14 +3,14 @@
  * moves the cards by springs and draws the corner marks. The scene also answers where the pointer is: which cards are under it, and what point of the table.
  */
 import * as THREE from 'three';
-import { Card, SPRING } from './card.js?v=d73f4a3';
-import { Table } from './table.js?v=d73f4a3';
-import { Overlay } from './overlay.js?v=d73f4a3';
-import { layout, rowIndexAt, VIEW as VIEW_DESK, PHONE_VIEW, TABLE, setPhoneHand } from './layout.js?v=d73f4a3';
-import { phone, phoneArea } from './phone.js?v=d73f4a3';
-import { Fx } from './fx.js?v=d73f4a3';
-import { protector, inForce, affects, hasMagicAngel } from '../../src/index.js?v=d73f4a3';
-import { portalPulse } from './overlay.js?v=d73f4a3';
+import { Card, SPRING } from './card.js?v=52156d5';
+import { Table } from './table.js?v=52156d5';
+import { Overlay } from './overlay.js?v=52156d5';
+import { layout, rowIndexAt, VIEW as VIEW_DESK, PHONE_VIEW, TABLE, setPhoneHand } from './layout.js?v=52156d5';
+import { phone, phoneArea } from './phone.js?v=52156d5';
+import { Fx } from './fx.js?v=52156d5';
+import { protector, inForce, affects, hasMagicAngel } from '../../src/index.js?v=52156d5';
+import { portalPulse } from './overlay.js?v=52156d5';
 
 const CAMERA_TILT = 23;                                     // degrees off straight-down
 
@@ -109,7 +109,9 @@ export class Scene {
     for (const [id, d] of this.idle) if (!want.has(id)) d.gone = true;
     for (const [id, d] of want) { const o = this.idle.get(id); if (o) Object.assign(o, d, { gone: false }); else this.idle.set(id, { ...d, color: this.fx.tint(d.key), w: 0, gone: false }); }
     this.halos = new Set(view.players.flatMap((P) => [...((protector(view, P.idx) || hasMagicAngel(view, P.idx)) && P.hearts[0] ? [P.hearts[0].id] : []), ...P.field.filter((c) => (c.key !== 'angel' || !protector(view, P.idx)) && c.key !== 'magicangel' && c.key !== 'avengingangel' && c.key !== 'jailer' && inForce(view, c)).map((c) => c.id)]));
-    this.table.setTurn(view.turn === viewer ? 1 : -1, snap);
+    const turn = view.turn === viewer ? 1 : -1;
+    if (events && !snap && this.fx.turnAt > 0) this.fx.final(this.fx.turnAt, () => this.table.setTurn(turn));      // the turn passes when the move that ended it has landed (B1, 10 Dec 2026)
+    else this.table.setTurn(turn, snap);
     this.applyLayout(snap, spawn); this.table.place(L);
     this.fx.update(0);                                      // what starts at once starts before the first frame
   }

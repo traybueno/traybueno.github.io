@@ -8,10 +8,11 @@
  * looks a few moves further along its own turn (a deploy, an instant and an attack are one turn) before picking. The profiles differ in how far they
  * look, how much noise there is in their judgement, how much a threat counts, how often they settle for a lesser move, and whether they weigh the answer.
  */
-import { legalMoves, apply, isGuarded, hasPortal, hasResolve, locate, canStrike, guardiansOf, isWarlockMode, isV2Mode, isSlimMode, isBound, hasMagicAngel, frenzied } from '../../src/index.js?v=d73f4a3';
+import { legalMoves, apply, isGuarded, hasPortal, hasResolve, locate, canStrike, guardiansOf, isWarlockMode, isV2Mode, isSlimMode, isPrepareAct, isExposureMode, isBound, hasMagicAngel, frenzied, fullChain, deliberateChain } from '../../src/index.js?v=52156d5';
+import { chooseOneMove } from './bot-onemove.js?v=52156d5';
 
 /** Bumped whenever a profile or `evaluate` changes, so saved game logs say which bots played them. bots/19 (19 Nov 2026, bot update for the day's rules): a Shadow Step counts with any Knight or Maniac, spent too, once per copy wound; a spent Heart under a Lantern Keeper is not opened by taking its Guardians off; Behind You counts against Guardians; open devices count as exposed (one hit defeats them); Heaven's Resolve is worth more with defenders on the board. bots/18 (19 Nov 2026, spent audit): a spent Angel still saves and a spent Keeper still lights, so both keep most of their value; a spent Maniac counts as an attacker. bots/17 (19 Nov 2026): one free Guardian move a turn; it is judged where it leaves the Guardian when the turn ends (see `chooseMove`). bots/16 had a loop guard for unlimited moves, no longer needed. */
-export const BOT_VERSION = 'bots/40';      // bots/40 (8 Dec 2026): Warlock modes: a Maniac attacks once at a time, and once more while spent, which defeats it; a Rally is wound. bots/39 (7 Dec 2026, Warlock V2): an Encore at the top of the Chain repeats this turn's last Field attack, so it may be wound into slot I and is worth most of a Shadow Step there; the deck's two Angels are both the original. bots/38 (7 Dec 2026, Warlock V2): a Warlock enters ready again, so one in hand counts as casting next turn. bots/37 (7 Dec 2026): Warlock V2's `angel` saves the Heart again and is counted; `avengingangel` is valued as V2's Angel was. bots/36 (7 Dec 2026, Warlock-Slim): every attacker counts, a Recover can send them again, a Warlock deployed or Recovered can cast the same turn; other modes play as bots/35. bots/35 (7 Dec 2026, Warlock V2): no change of play of its own; the deck lost the Maniac and a Knight, and a hand draws until it holds seven. bots/34 (7 Dec 2026): no bot winds an Encore into slot I, where it has nothing to cast. bots/33 (7 Dec 2026, Warlock V2): no discarding (a full hand skips its draw instead, in the engine), so bots/32's discard pick is gone. bots/32 (6 Dec 2026, Warlock V2 step 4): over the hand limit a bot discards what it values least, the Warlock last (`discardPick`), at once wherever a turn it plays or imagines ends, so every search sees the turn pass as before; the Summoned Knight is only wound. bots/31 (6 Dec 2026, designer's playtest): the Knight and Squire judge a release by its best resolution, not the greedy one (resolveBest; play-outs and the Warlock unchanged); Warlock V2: a Warlock in hand can't cast next turn (it enters spent), and a wound Rally is worth a spent Heart. bots/30 (6 Dec 2026, Warlock V2 step 2): the Angel no longer saves a Heart there (an attack on its owner's creatures is an exchange, which the search sees), a Magic Angel stops wound Fireballs finishing a Heart, and a Warp Portal of either player's opens every guarded card but a Heart to every attack; other modes unchanged. bots/29 (5 Dec 2026, Warlock V2): values for the Jailer and the Summoned Knight, Kiss, Rally and Summoned Knights in a Chain, no Knight pairs there; Warlock-mode play is unchanged. bots/28 (5 Dec 2026, Warlock mode): Chain slots are places, so Finders Keepers is valued by its slot (III), not its place in the list. bots/27 (4 Dec 2026, Warlock mode): the Warp Portal opens once (one Shadow Step through it counts, not every one) and attacks can hit it, so an enemy Portal counts as exposed.
+export const BOT_VERSION = 'bots/44';      // bots/44 (16 Dec 2026): Chain Exposure Recover + Battle threats and complete resolution/slot keys. Other modes unchanged. bots/43 (15 Dec 2026): Chain Exposure only: filling the Chain counts before the enemy Heart is exposed, a ready Heart is no threat without a full Chain; every other mode plays as bots/42. bots/42 (10 Dec 2026): Prepare & Act: attack and release share the turn's one Act; every other mode plays as bots/41. bots/41 (10 Dec 2026): One Move plays with its own search (bot-onemove.js); every other mode plays as bots/40.      // bots/40 (8 Dec 2026): Warlock modes: a Maniac attacks once at a time, and once more while spent, which defeats it; a Rally is wound. bots/39 (7 Dec 2026, Warlock V2): an Encore at the top of the Chain repeats this turn's last Field attack, so it may be wound into slot I and is worth most of a Shadow Step there; the deck's two Angels are both the original. bots/38 (7 Dec 2026, Warlock V2): a Warlock enters ready again, so one in hand counts as casting next turn. bots/37 (7 Dec 2026): Warlock V2's `angel` saves the Heart again and is counted; `avengingangel` is valued as V2's Angel was. bots/36 (7 Dec 2026, Warlock-Slim): every attacker counts, a Recover can send them again, a Warlock deployed or Recovered can cast the same turn; other modes play as bots/35. bots/35 (7 Dec 2026, Warlock V2): no change of play of its own; the deck lost the Maniac and a Knight, and a hand draws until it holds seven. bots/34 (7 Dec 2026): no bot winds an Encore into slot I, where it has nothing to cast. bots/33 (7 Dec 2026, Warlock V2): no discarding (a full hand skips its draw instead, in the engine), so bots/32's discard pick is gone. bots/32 (6 Dec 2026, Warlock V2 step 4): over the hand limit a bot discards what it values least, the Warlock last (`discardPick`), at once wherever a turn it plays or imagines ends, so every search sees the turn pass as before; the Summoned Knight is only wound. bots/31 (6 Dec 2026, designer's playtest): the Knight and Squire judge a release by its best resolution, not the greedy one (resolveBest; play-outs and the Warlock unchanged); Warlock V2: a Warlock in hand can't cast next turn (it enters spent), and a wound Rally is worth a spent Heart. bots/30 (6 Dec 2026, Warlock V2 step 2): the Angel no longer saves a Heart there (an attack on its owner's creatures is an exchange, which the search sees), a Magic Angel stops wound Fireballs finishing a Heart, and a Warp Portal of either player's opens every guarded card but a Heart to every attack; other modes unchanged. bots/29 (5 Dec 2026, Warlock V2): values for the Jailer and the Summoned Knight, Kiss, Rally and Summoned Knights in a Chain, no Knight pairs there; Warlock-mode play is unchanged. bots/28 (5 Dec 2026, Warlock mode): Chain slots are places, so Finders Keepers is valued by its slot (III), not its place in the list. bots/27 (4 Dec 2026, Warlock mode): the Warp Portal opens once (one Shadow Step through it counts, not every one) and attacks can hit it, so an enemy Portal counts as exposed.
 // bots/26 (4 Dec 2026, Warlock mode, Doers and Protectors): a Heaven's Resolve no longer makes Recover free there, so next turn's strikes count only attackers that can strike, and the Resolve is valued as healing the protectors (studies/2026-12-04-elegance/SCRATCH-CHECK.md). bots/25 (4 Dec 2026, Warlock mode round 4): Encore is worth every spell before it; Fireballs that can be cast at an open spent Heart count as a winning threat (`burn`). bots/24 (4 Dec 2026): the Warlock tier plays its candidate turns out (rollMove). bots/23 (4 Dec 2026, Warlock mode round 2): the Maniac is deployed with the Field action there (no bot change; the version marks the rules). bots/22 (4 Dec 2026, Warlock mode round 1): a Warp Portal opens guards only to Shadow Steps there (portalShadows). bots/21 (4 Dec 2026, Warlock mode): an open Warlock is at risk, and its Chain with it (warlockRisk). bots/20 (3 Dec 2026): the Warlock mode (a Chain needs a Warlock to cast it, Encore, Finders Keepers); the other modes play as bots/19
 
 /**
@@ -46,6 +47,15 @@ const warlockMode = (s) => isWarlockMode(s.settings?.mode);      // Warlock and 
 const v2bot = (s) => isV2Mode(s.settings?.mode);      // Warlock V2 and Warlock-Slim
 /** Warlock-Slim: one preparation a turn (`used.prep`) and no limit on acting but readiness, so there is no Field or Chain allowance to read. */
 const slim = (s) => isSlimMode(s.settings?.mode);
+/** Prepare & Act (bots/42): one Prepare and one Act a turn (`used.prep`, `used.act`); otherwise the Warlock mode. */
+const prepAct = (s) => isPrepareAct(s.settings?.mode);
+/**
+ * Chain Exposure (bots/43, 15 Dec 2026): a ready Heart can't be hit; a full release exposes it. Until the enemy Heart is exposed, each spell wound counts towards
+ * that (`CHAIN_FILL`, by cards in the Chain: the study's starting point, studies/2026-12-15-payoff-arc, not tuned), and a ready Heart is under no threat unless the
+ * attacker's Chain is full. The engine decides everything; this only changes what the bot likes.
+ */
+const exposeBot = (s) => isExposureMode(s.settings?.mode);
+const CHAIN_FILL = [0, 1, 3, 7];
 const portalFor = (s, att) => (v2bot(s) ? hasPortal(s, 0) || hasPortal(s, 1) : hasPortal(s, att));
 /**
  * bots/22 (4 Dec 2026, Warlock mode round 1): there a Warp Portal opens guarded cards only to Shadow Steps. How many attacks `P`'s wound Shadow Steps (and an
@@ -94,7 +104,9 @@ const HEART_SPENT = 10;                                                         
  * Chain (each attacker is spent after its sequence, so one attacker cannot use both). With `now`, only what is still usable this turn counts: the Field
  * action if it is unused, and a wound spell only while the Chain can still be released (or is resolving); a second attack on offer counts as one more.
  */
-const usable = (s, now, P = s.players[s.turn]) => ({ field: !now || (!s.used.field && s.phase !== 'bonus'), chain: casts(s, P, now) && (!now || s.phase === 'chain' || ((slim(s) || !s.used.chain) && s.phase !== 'bonus')) });
+const usable = (s, now, P = s.players[s.turn]) => (prepAct(s)
+  ? { field: !now || (!s.used.act && s.phase !== 'bonus'), chain: casts(s, P, now) && (!now || s.phase === 'chain' || (!s.used.act && s.phase !== 'bonus')) }      // Prepare & Act: attacking and releasing share the one Act (bots/42)
+  : { field: !now || (!s.used.field && s.phase !== 'bonus'), chain: casts(s, P, now) && (!now || s.phase === 'chain' || ((slim(s) || !s.used.chain) && s.phase !== 'bonus')) });
 /** `{ n, by }`: `n` attacks in all, made by `by` different creatures (at most two: the Field action and a Shadow Step). */
 // Since bots/19 (19 Nov 2026 rules): the Field action needs an attacker that can strike (ready, a Maniac, which attacks while spent, or a spent Knight under its
 // owner's Lantern Keeper), but a Shadow Step takes ANY Knight or Maniac, ready or spent (the rule since 18 Nov 2026), and every Shadow Step wound is one more
@@ -137,12 +149,15 @@ const strikesOriginal = (s, P, now = false, own = false) => {
   if (now && s.phase === 'bonus') { r.n += 1; r.by = Math.max(r.by, 1); }
   if (now) return r;
   const q = count(field(true, hasResolve(s, P.idx) && !warlockMode(s) ? atk : strikers));      // Warlock mode (bots/26): a Resolve's Recover costs the Field action, so it frees no attack
+  // Recovery uses Magic in revision two: it can enable Battle, but cannot also cast Shadows that turn.
+  if (deliberateChain(s)) { const f = best(atk); return { n: Math.max(r.n, q.n, f), by: Math.max(r.by, q.by, f ? 1 : 0) }; }
   return { n: Math.max(r.n, q.n), by: Math.max(r.by, q.by) };
 };
 
 function material(s, P, O) {
   let v = P.hand.length * HAND_CARD;                                       // only how many cards, never which
   if (P.hearts[0]?.spent) v -= HEART_SPENT;
+  if (exposeBot(s) && !O.hearts[0]?.spent) v += CHAIN_FILL[P.chain.length] ?? 0;      // bots/43: on the way to exposing their Heart
   for (const c of P.field) {
     if (c.key === 'portal') v += simple(s) ? 2.5 : 4.5;                    // simple-tokyo: it only opens the way for Shadow Steps
     else if (c.key === 'resolve' && warlockMode(s)) v += 1 + 0.6 * P.field.filter((x) => ['guardian', 'angel', 'lantern'].includes(x.key)).length;      // Warlock mode (bots/26): its Recover is paid; it is worth the protectors it can stand up again
@@ -201,6 +216,7 @@ function pressure(s, att, def, now = false, own = false) {
 }
 function pressureCore(s, att, def, now = false, own = false) {
   const heart = s.players[def].hearts[0], bare = !isGuarded(s, heart), viaChain = chainOpens(s, att, def, now), ps = portalShadows(s, s.players[att], now);
+  if (exposeBot(s) && !heart.spent && !fullChain(s, att)) return 0;      // bots/43: a ready Heart can't be hit, and only a full Chain exposes it
   const open = bare || viaChain || (!v2bot(s) && hasPortal(s, att) && ps !== 0);      // Warlock V2: a Portal never opens a Heart
   if (!open) return 0;
   let { n, by } = strikes(s, s.players[att], now, own, simple(s) && !bare);
@@ -213,7 +229,7 @@ function pressureCore(s, att, def, now = false, own = false) {
   // and a threat into a wall of Angels counts for little, so the bot no longer spends its turns keeping the other side's Knights spent.
   const a = angels(s, def), left = n - a;
   if (left <= 0) return 2.5 * n / a;                                      // only Angels are taken: a grind, worth more the fewer Angels are left
-  if (heart.spent || Math.min(left, by) > 1) return a ? 14 : 32;
+  if (heart.spent || exposeBot(s) || Math.min(left, by) > 1) return a ? 14 : 32;      // bots/43: in Chain Exposure one hit on the exposed Heart wins
   return a ? 7 : 5;
 }
 /**
@@ -392,8 +408,9 @@ export const settle = (s, m, me) => step(s, m, me);
  */
 const cardKey = (c) => c.id + (c.t ?? '') + (c.spent ? '*' : '') + (c.guards ? '>' + c.guards : '');      // `t` (simple-tokyo): the turn a card arrived or acted in
 export function posKey(s) {
+  if (exposeBot(s)) return JSON.stringify([s.settings, s.turn, s.turnNumber, s.phase, s.winner, s.used, s.bonus, s.players, s.fullRelease, s.castList, s.echo, s.lastCast, s.lastAttack]);
   const side = (p) => [p.hearts.map(cardKey).join(','), p.field.map(cardKey).join(','), p.hand.map((c) => c.id).sort().join(','), p.chain.map((c) => c.id).join(','), p.discard.map((c) => c.id).sort().join(',')].join('|');
-  return [s.turn, s.turnNumber, s.phase, JSON.stringify(s.used), s.bonus ? `${s.bonus.cardId}${s.bonus.free ? 'f' : ''}${s.bonus.back ?? ''}` : '', ...s.players.map(side)].join('/');
+  return [s.turn, s.turnNumber, s.phase, JSON.stringify(s.used), s.bonus ? `${s.bonus.cardId}${s.bonus.free ? 'f' : ''}${s.bonus.back ?? ''}` : '', ...s.players.map(side), ...(s.fullRelease ? ['full'] : [])].join('/');      // Chain Exposure: a release that began full is a different position from one that did not
 }
 /** A small binary heap, highest `pri` first. */
 function heap() {
@@ -580,6 +597,7 @@ const sensible = (game) => legalMoves(game).filter((m) => {
  * 'only' (one move), 'random', 'win' or 'search', and `top` the best four candidates as `[id, score]`.
  */
 export function chooseMove(game, seat, profile = PROFILES.knight, rng = Math.random, trace = null, memo = null) {
+  if (game.settings?.mode === 'one-move') return chooseOneMove(game, seat, profile, rng, trace);      // bots/41: One Move's whole-move search
   const moves = sensible(game);
   const done = (m, kind, list = []) => { if (trace) { trace.kind = kind; trace.top = list.slice(0, 4).map((x) => [x.m.id, Math.round(x.score * 100) / 100]); } return m; };
   if (moves.length === 1) return done(moves[0], 'only');

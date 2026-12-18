@@ -1,10 +1,11 @@
 /** Field + Chain, Restricted: the whole public surface of the engine. */
-import { DEFAULT_MODE, MODES, cardsFor, deckFor, isWarlockMode } from './cards.js?v=d73f4a3';
-import { blankGame, viewFor } from './state.js?v=d73f4a3';
-import * as original from './rules.js?v=d73f4a3';
-import * as simple from './rules-simple.js?v=d73f4a3';
+import { DEFAULT_MODE, MODES, cardsFor, deckFor, isWarlockMode, isExposureMode } from './cards.js?v=52156d5';
+import { blankGame, viewFor } from './state.js?v=52156d5';
+import * as original from './rules.js?v=52156d5';
+import * as simple from './rules-simple.js?v=52156d5';
+import * as onemove from './rules-onemove.js?v=52156d5';
 
-export { CARDS, DECK, CHAIN_MAX, HAND_SIZE, REFERENCE, MODES, DEFAULT_MODE, cardsFor, referenceFor, deckFor, isWarlockMode, isV2Mode, isSlimMode, handLimitFor } from './cards.js?v=d73f4a3';
+export { CARDS, DECK, CHAIN_MAX, HAND_SIZE, REFERENCE, MODES, DEFAULT_MODE, cardsFor, referenceFor, deckFor, isWarlockMode, isV2Mode, isSlimMode, isPrepareAct, isExposureMode, isWarlockBase, handLimitFor } from './cards.js?v=52156d5';
 export { viewFor };
 /** These read only the card itself or where it lies, so they are the same in every mode. */
 export const { locate, canAttack, inPlay, isCreature, kindOf, INSTANTS, offenceLeft } = original;
@@ -14,7 +15,9 @@ export const modeOf = (state) => (MODES[state?.settings?.mode] ? state.settings.
 /** What a card is called in this game's mode (Warlock V2 prints its plain `knight` as the Maniac). A pure query: use it wherever a card is named to a player. */
 export const cardName = (state, key) => cardsFor(modeOf(state))[key]?.name;
 /** The rules of a game's mode. Everything below asks them, so a front end never needs to know which mode it is drawing. */
-const rules = (state) => (modeOf(state) === 'simple-tokyo' ? simple : original);
+const rules = (state) => (modeOf(state) === 'simple-tokyo' ? simple : modeOf(state) === 'one-move' ? onemove : original);
+/** Is this game played in One Move (src/rules-onemove.js)? */
+export const isOneMove = (state) => modeOf(state) === 'one-move';
 
 export const legalMoves = (s) => rules(s).legalMoves(s);
 export const apply = (s, move) => rules(s).apply(s, move);
@@ -35,13 +38,16 @@ export const inForce = (s, c) => rules(s).inForce(s, c);
 export const affects = (s, c) => rules(s).affects(s, c);
 export const outOfCards = (s, seat) => rules(s).outOfCards(s, seat);
 /** The Warlock modes: the Warlock of `seat` that would cast a release now (its first ready one), or null; always null in the other modes, where no creature casts. */
-export const caster = (s, seat) => (isWarlockMode(modeOf(s)) ? original.caster(s, seat) ?? null : null);
+export const caster = (s, seat) => (isOneMove(s) ? onemove.caster(s, seat) : isWarlockMode(modeOf(s)) ? original.caster(s, seat) ?? null : null);
 /** Warlock V2: is this creature held by a Jailer (it can't be readied while that Jailer is in play)? Always false in the other modes. */
-export const isBound = (s, c) => original.isBound(s, c);
+export const isBound = (s, c) => (isOneMove(s) ? onemove.isBound(s, c) : original.isBound(s, c));
 /** Warlock V2: a player already holding this many cards or more skips their draw, with a 'full' event; null in the other modes, which have no limit. */
 export const handLimit = (s) => original.handLimit(s);
 /** The release preview and check (pure queries; docs/API.md): what releasing now surely costs your own side, and what could finish your Heart on the enemy's next turn. */
-export const { releaseCost, heartThreats } = original;
+export const { releaseCost, heartThreats, deliberateChain, recoverAction } = original;
+/** Chain Exposure (docs/API.md): are all three of a seat's Chain slots filled (`fullChain`), and would releasing now expose the enemy Heart (`releaseExposes`)? Pure queries on public cards; `releaseExposes` is false in every other mode. */
+export const fullChain = (s, seat) => original.fullChain(s, seat);
+export const releaseExposes = (s, seat) => original.releaseExposes(s, seat);
 /** Warlock V2 step 2: the `avengingangel` of `seat`'s that makes an attack on their creatures an exchange (`avenger`), and whether a Magic Angel wards their Heart from enemy spells. Undefined / false in the other modes. */
 export const avenger = (s, seat) => original.avenger(s, seat);
 export const hasMagicAngel = (s, seat) => original.hasMagicAngel(s, seat);
@@ -54,5 +60,6 @@ export function newGame(seed = 1, { mode = DEFAULT_MODE, deck = deckFor(mode) } 
   if (!MODES[mode]) throw new Error(`No game mode "${mode}".`);
   const s = blankGame(seed, deck);
   s.settings.mode = mode;
+  if (isExposureMode(mode)) s.settings.exposureRevision = 2;
   return rules(s).initialize(s);
 }

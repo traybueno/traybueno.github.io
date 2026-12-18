@@ -6,7 +6,7 @@
  *   drop    a place a source can be dropped: a card, a Chain slot, a discard pile, or the player's own field
  *   step    what happens after a drop: commit the one move left, or ask for a second choice
  */
-import { locate, CARDS, cardName, isSlimMode, isV2Mode } from '../../src/index.js?v=d73f4a3';
+import { locate, CARDS, cardName, isSlimMode, isPrepareAct, isV2Mode, isWarlockBase, isExposureMode, deliberateChain, isOneMove } from '../../src/index.js?v=52156d5';
 
 export const dropKey = {
   card: (id) => `card:${id}`,
@@ -33,7 +33,7 @@ export function analyze(view, moves, seat) {
     else if (m.type === 'draw') buttons.draw = m;                      // simple-tokyo: drawing is a choice
     else if (m.type === 'recover') buttons.recover = m;
     else if (m.type === 'skip' || m.type === 'decline') buttons.skip = m;
-    else if (m.type === 'behind' && slim) buttons.behind = m;            // Warlock-Slim: the player casts it, when they choose, or skips it
+    else if (m.type === 'behind' && (slim || isExposureMode(view.settings?.mode))) buttons.behind = m;            // Warlock-Slim: the player casts it, when they choose, or skips it
     else if (m.type === 'behind') continue;                              // never picked up or dropped: it has no choice in it, the front end plays it when it is the head of the Chain
     else { const id = sourceOf(view, m, seat); if (id) (sources.get(id) ?? sources.set(id, []).get(id)).push(m); }
   }
@@ -67,7 +67,7 @@ export function dropsOf(view, sourceMoves, seat, { open = false } = {}) {
   // The engine offers one winding where two would leave the same Chain (a Fireball wound beside a Fireball: in front or behind is the same Chain), so only
   // the first of those slots would be a place to drop. Every slot that gives the same Chain as an offered winding takes that winding.
   const winds = sourceMoves.filter((m) => m.type === 'wind');
-  if (winds.length && view.players[seat].chain.every((c, i) => (c.slot ?? i) === i)) {      // (not with an empty slot above a full one, Warlock mode: then only the slot it is wound into takes it)
+  if (winds.length && !deliberateChain(view) && view.players[seat].chain.every((c, i) => (c.slot ?? i) === i)) {      // (not with an empty slot above a full one, Warlock mode: then only the slot it is wound into takes it)
     const chain = view.players[seat].chain.map((c) => c.key), key = locate(view, winds[0].cardId)?.card.key;
     for (let pos = 0; pos <= chain.length; pos++) {
       const k = dropKey.slot(seat, pos); if (out.has(k)) continue;
@@ -83,16 +83,26 @@ const distinct = (a) => [...new Set(a)];
 /** For one move: what to drag it onto, and what that does. Words only: which moves exist is the engine's answer. */
 function phrase(view, m) {
   const spell = m.type === 'cast' ? m.spell : m.type, zone = () => locate(view, m.targetId)?.zone;
+  if (isOneMove(view)) {                                               // One Move's own texts (10 Dec 2026)
+    if (spell === 'shift') return ['an enemy card', 'to send it back to their hand'];
+    if (spell === 'rally') return ['one of your spent cards', 'to ready it'];
+    if (spell === 'kiss') return ['a spell in their Chain', 'to take it into your hand'];
+    if (spell === 'fireball') return ['an enemy card', 'to hit it'];
+    if (spell === 'summoned') return ['your side of the table', 'to enter play as a ready Knight'];
+    if (spell === 'finders') return ['a spent enemy creature or device', 'to take it'];
+    if (spell === 'reguard') return ['another of your cards', 'to move it there'];
+    if (m.bonus) return ['an enemy card', 'to attack alongside'];
+  }
   switch (spell) {
     case 'deploy': return m.dest === 'guard' ? ['one of your cards', 'to guard it'] : ['your side of the table', 'to deploy it'];
     case 'reguard': return ['another of your cards', 'to guard it instead'];
     case 'attack': return ['an enemy card', 'to attack it'];
     case 'ready': return ['your side of the table', 'to ready it'];
-    case 'wind': return ['a Chain slot', isSlimMode(view.settings?.mode) ? 'to deploy it' : 'to wind it'];
+    case 'wind': return ['a Chain slot', isSlimMode(view.settings?.mode) || isPrepareAct(view.settings?.mode) || isWarlockBase(view.settings?.mode) ? 'to deploy it' : 'to wind it'];
     case 'fireball': return ['a card', 'to hit it'];
     case 'shift': return [zone() === 'chain' ? 'a spell in their Chain' : 'an enemy Guardian', 'to send it back to their hand'];
     case 'kiss': return ['a card', 'to take it'];                     // the open piles and the Chains show which (kept to one line: the banner sits between the open piles)
-    case 'rally': return [isV2Mode(view.settings?.mode) ? 'your Heart or a spent creature' : 'one of your creatures', 'to ready it'];      // Warlock V2 (6 Dec 2026): a Rally can ready your Heart
+    case 'rally': return [isV2Mode(view.settings?.mode) ? 'your Heart or a spent creature' : 'one of your creatures', 'to ready it'];      // Warlock V2 (6 Dec 2026): a Rally can ready your Heart (never in Chain Exposure)
     case 'behind': return ['the table', 'to hit every unguarded creature, yours too'];
     case 'shadow': return ['an enemy card', 'to attack it'];
     case 'finders': return ['an enemy creature or device', 'to take it'];
@@ -122,7 +132,7 @@ export function promptFor(view, moves, seat) {
   const byVerb = new Map();
   for (const m of moves) { const p = phrase(view, m); if (p) (byVerb.get(p[1]) ?? byVerb.set(p[1], []).get(p[1])).push(p[0]); }
   if (!byVerb.size) return '';
-  const head = (SPELL_MOVES.includes(moves[0].type) && !moves[0].cardId) || moves[0].bonus;      // a Chain's head spell, or a second attack: both can be skipped
+  const head = (SPELL_MOVES.includes(moves[0].type) && !moves[0].cardId && !isOneMove(view)) || moves[0].bonus;      // a Chain's head spell, or a second attack: both can be skipped (One Move casts every spell: no Skip)
   return `${name}: drag it onto ${[...byVerb].map(([verb, what]) => `${distinct(what).join(' or ')} ${verb}`).join(', or ')}${head ? ', or Skip' : ''}.`;
 }
 /** What a second choice names: the card a Guardian is moved onto, or the Guardian itself for "off its card". */

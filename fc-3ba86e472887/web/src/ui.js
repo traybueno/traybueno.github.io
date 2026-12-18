@@ -5,9 +5,9 @@
  * the result shown when the game is over. Plain DOM over the canvas.
  */
 
-import { createRefCard } from './refcard.js?v=d73f4a3';
-import { screenFrame, chainBackdrop, cardFan, ornament } from './title.js?v=d73f4a3';
-import { enterGame, leaveGame } from './phone.js?v=d73f4a3';
+import { createRefCard } from './refcard.js?v=52156d5';
+import { screenFrame, chainBackdrop, cardFan, ornament } from './title.js?v=52156d5';
+import { enterGame, leaveGame } from './phone.js?v=52156d5';
 
 /** `faceOf(key)` is the finished face of a card (the canvas the table's card is textured from), so the preview shows the same words. */
 export function createUI({ faceOf, onButton, onCoverDone, onMenu }) {
@@ -187,7 +187,7 @@ export function createUI({ faceOf, onButton, onCoverDone, onMenu }) {
     },
     /** Show the buttons for the moves that exist (an object of name -> move or null). `labels` renames some of them (Warlock-Slim: Release reads Cast). */
     buttons(avail, labels = {}) {
-      buttons.release.querySelector('.t').textContent = labels.release ?? 'Release';
+      for (const [n, base] of [['release', 'Release'], ['recover', 'Recover'], ['end', 'End Turn']]) buttons[n].querySelector('.t').textContent = labels[n] ?? base;      // One Move: Rest, Cast, Pass
       for (const [n, b] of Object.entries(buttons)) { b.hidden = !avail[n]; b.style.animationDelay = `${-(performance.now() % 1500)}ms`; }    // every button blinks in step
     },
     hint(text, { prompt = false } = {}) { hint.textContent = text || ''; hint.style.opacity = text ? 1 : 0; if (text) hint.classList.toggle('prompt', prompt); },      // `prompt`: what to tap next, shown as a banner on the table's middle line

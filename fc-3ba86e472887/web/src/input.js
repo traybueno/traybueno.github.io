@@ -3,10 +3,10 @@
  * accepted. A drop on a legal target makes that move (asking a second question in place if the move is not yet complete); a drop anywhere else lets
  * the card go back where it came from.
  */
-import { CARDS, isGuarded, locate, cardName, isSlimMode } from '../../src/index.js?v=d73f4a3';
-import { analyze, dropsOf, nextStep, dropKey, promptFor, gatherOf } from './actions.js?v=d73f4a3';
-import { fieldZone, pileZone, slotRect, handSpot } from './layout.js?v=d73f4a3';
-import { phone } from './phone.js?v=d73f4a3';
+import { CARDS, isGuarded, locate, cardName, isSlimMode, isWarlockBase } from '../../src/index.js?v=52156d5';
+import { analyze, dropsOf, nextStep, dropKey, promptFor, gatherOf } from './actions.js?v=52156d5';
+import { fieldZone, pileZone, slotRect, handSpot } from './layout.js?v=52156d5';
+import { phone } from './phone.js?v=52156d5';
 
 const MOVE_PX = 7;
 const PEEK_MS = 260;                                   // on a phone, a finger held this long on a face-up card shows it big (a phone has no hover)
@@ -176,8 +176,8 @@ export class Input {
   carry(ndc) { const p = this.scene.pointAt(ndc, this.carryY); if (p) this.scene.drag = { id: this.drag, x: p.x + this.grab.dx, y: this.carryY, z: p.z + this.grab.dz }; }
   drop(ndc) {
     const id = this.drag, key = this.targetAt(ndc, id), x = this.scene.drag?.x, at = this.scene.drag && { x: this.scene.drag.x, z: this.scene.drag.z };      // (the card's centre, where it was let go)
-    this.scene.drag = null; this.drag = null; this.focus = null;
-    if (key) { this.landed(key); return this.resolve(this.drops.get(key).moves, id, x); }
+    const carried = this.scene.drag; this.scene.drag = null; this.drag = null; this.focus = null;
+    if (key) { this.landed(key); return this.resolve(this.drops.get(key).moves, id, x, carried); }
     this.blocked(ndc, id);
     this.sound('return', id);
     // A Witch's Kiss let go on the table is being played: it stays picked and its cards stay up until one is tapped. Let go back over the hand, it is put away.
@@ -221,9 +221,9 @@ export class Input {
   }
 
   /** A drop or a pick has left `moves`: make the one move, or ask the next question in place. */
-  resolve(moves, src, x) {
+  resolve(moves, src, x, carried = null) {
     const step = nextStep(moves, { askVia: this.slim });
-    if (step.kind === 'commit') { const m = step.move; this.auto = null; this.reset(); this.placed(m, src, x); this.cb.onMove(m); return; }
+    if (step.kind === 'commit') { const m = step.move; this.auto = null; this.reset(); this.placed(m, src, x); this.cb.onMove(m, carried); return; }      // `carried`: where a dragged card was let go (it waits there if the last move is still playing)
     this.choice = { step, src }; this.sel = src; this.drops = null; this.focus = null;
     if (step.kind === 'via') this.buttons = { attack: step.attack, shadow: step.shadow };      // only the two attacks while it is asked (Esc or the empty table puts the card back)
     // Once a Witch's Kiss has its card, the row goes back down, so the cards a taken Guardian can be placed on are not covered.
@@ -248,7 +248,7 @@ export class Input {
       } else if (st.kind === 'arrange') {
         card(this.choice.src, 'idle');
         for (const id of st.others) card(id, 'idle');
-        this.hintText = `${name}: click it to wind it as it is, or click one of the wound spells to swap their places.`;
+        this.hintText = isWarlockBase(view.settings?.mode) ? `${name}: click it to deploy it as it is, or click one of your deployed spells to swap their places.` : `${name}: click it to wind it as it is, or click one of the wound spells to swap their places.`;
       } else {
         for (const o of st.options) card(o.id, 'idle');
         this.hintText = `${name}: ${st.kind === 'card' ? (st.options[0].moves[0].type === 'shadow' ? 'drag it onto what it attacks.' : 'click the card to take.') : locate(view, st.options[0].moves[0].targetId)?.card.key === 'rally' ? 'click the creature to ready.' : 'click the card it will guard.'}`;

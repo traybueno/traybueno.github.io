@@ -13,8 +13,8 @@
  * `=s` the target turned spent, `=x` it was defeated, `=r` an Angel took the blow, `=W` the attack won. The last line is `end win=p1 turns=12` and the final position.
  * Only counts are logged for hands and piles, except the seats a `MatchLog` is given `hands` for (the browser's own games): the log never says which cards are in a hand.
  */
-import { newGame, legalMoves, apply, locate, viewFor, CARDS, deckFor, cardsFor, isV2Mode } from '../../src/index.js?v=d73f4a3';
-import { makeBot, PROFILES, turnLimit, BOT_VERSION, profileFor } from './bot.js?v=d73f4a3';
+import { newGame, legalMoves, apply, locate, viewFor, CARDS, deckFor, cardsFor, isV2Mode } from '../../src/index.js?v=52156d5';
+import { makeBot, PROFILES, turnLimit, BOT_VERSION, profileFor } from './bot.js?v=52156d5';
 
 const CODE = { knight: 'K', maniac: 'M', guardian: 'G', angel: 'A', lantern: 'L', portal: 'P', resolve: 'H', fireball: 'F', shift: 'S', behind: 'B', shadow: 'D', rally: 'R', kiss: 'W', warlock: 'Y', encore: 'E', finders: 'X', jailer: 'N', summoned: 'U', magicangel: 'Q', avengingangel: 'V' };
 export const LEGEND = '# fcr1 K Knight, M Maniac, G Guardian, A Angel, L Lantern, P Portal, H Resolve, F Fireball, S Shift, B Behind You, D Shadow Step, R Rally, W Kiss, Y Warlock, E Encore, X Finders; lower case = spent; G>h guards the Heart, G>n the nth card of that field';
@@ -41,6 +41,9 @@ export function snapshot(s) {
 }
 /** One move as a short token, from the game before it and the events it caused. An attacker defeated by its own first blow on a Heart is not counted as `=x`: the token reads `=s`, the Heart turned spent. */
 export function token(before, move, after) {
+  return plainToken(before, move, after) + (after.events.some((x) => x.t === 'expose') ? '+exp' : '');      // Chain Exposure: this move finished a full release and exposed the enemy Heart (the turn ends with it)
+}
+function plainToken(before, move, after) {
   const me = before.turn, r = (id) => ref(before, id, me), e = after.events;
   const result = e.some((x) => x.t === 'win') ? '=W' : e.some((x) => x.t === 'rescue') ? '=r' : e.some((x) => x.t === 'defeat' && x.id !== (move.cardId ?? move.attackerId)) ? '=x' : e.some((x) => x.t === 'hit') ? '=s' : '';
   const hand = (id) => CODE[before.players[me].hand.find((c) => c.id === id)?.key] ?? '?';
@@ -76,7 +79,7 @@ export function token(before, move, after) {
  */
 export class MatchLog {
   constructor(meta = '', { hands = [] } = {}) {
-    const legend = isV2Mode(/mode=([\w-]+)/.exec(meta)?.[1]) ? LEGEND.replace('X Finders;', 'X Finders, N Jailer, U Summoned Knight, Q Magic Angel, V Angel that defeats spenders;') : LEGEND;      // Warlock V2's own cards
+    const mode = /mode=([\w-]+)/.exec(meta)?.[1], legend = (isV2Mode(mode) ? LEGEND.replace('X Finders;', 'X Finders, N Jailer, U Summoned Knight, Q Magic Angel, V Angel that defeats spenders;') : LEGEND) + (mode === 'chain-exposure' ? '; +exp: the move exposed the enemy Heart (spent for good) and ended the turn' : '');      // Warlock V2's own cards
     this.lines = [legend, `# ${meta}`.trim()]; this.turn = null; this.moves = []; this.hands = hands;
   }
   flush() { if (this.turn) this.lines.push(`${this.turn}|mv ${this.moves.join(' ')}`); this.turn = null; this.moves = []; }
@@ -141,7 +144,7 @@ export function makePlayer(id, seat, seed) {
 /** Card key from a card id (`0-knight-2`, `1-guardian-s0`, `0-heart-1`); ids never change, even when a Witch's Kiss changes a card's side. */
 export const keyOf = (id) => String(id ?? '').split('-')[1];
 const bare = (s) => { const { events, ...rest } = s; return rest; };
-const PROGRESS = new Set(['draw', 'deploy', 'defeat', 'rescue', 'win']);
+const PROGRESS = new Set(['draw', 'deploy', 'defeat', 'rescue', 'win', 'expose']);      // `expose`: Chain Exposure's full release turns a Heart spent for good
 const progressed = (s, events) => events.some((e) => PROGRESS.has(e.t) || (e.t === 'hit' && keyOf(e.id) === 'heart'));
 const position = (s) => JSON.stringify([s.players, s.turn, s.phase, s.used]);
 

@@ -15,7 +15,7 @@
  * A board names cards per seat: `field`, `hand`, `chain`, `discard`, `draws` (in the order they will be drawn), `spentHeart`. A field entry is `key`,
  * `key:spent`, `key>heart` (a Guardian on its Heart) or `key>N` (a Guardian on the Nth card of that field, from 1), and `:spent` may follow either.
  */
-import { newGame, legalMoves, locate } from '../../src/index.js?v=d73f4a3';
+import { newGame, legalMoves, locate } from '../../src/index.js?v=52156d5';
 
 /** Card ids keep the engine's form `<seat>-<key>-<n>` (match.js `keyOf` reads the key from it). */
 let made = 0;
@@ -24,7 +24,7 @@ const card = (seat, key) => ({ id: `${seat}-${key}-l${++made}`, key, owner: seat
 /** The opening game. */
 export function buildLesson(story) {
   made = 0;
-  const g = newGame(1), b = story.board;
+  const g = newGame(1, { mode: story.mode }), b = story.board;
   for (const p of g.players) {
     const seat = p.idx;
     p.hand = []; p.field = []; p.chain = []; p.discard = []; p.deck = []; delete p.dry;
@@ -146,6 +146,57 @@ export const STORY = {
   foe: (moves, g) => moves.find((m) => FOE[g.turnNumber]?.(m, g)),
   done: (g) => g.winner === 0,
   outro: 'One Field action, one Chain action, and three attacks. One last rule: when your draw pile runs out, your Guardians are discarded and no more can enter. The Rules card at the left edge holds every shared rule. Try a real game against the Squire next.',
+};
+
+/** A separate, scripted lesson for the experimental Warlock rules; every step uses legalMoves. */
+export const EXPOSURE_STORY = {
+  mode: 'chain-exposure',
+  board: {
+    field: { 0: ['knight:spent', 'guardian>heart'], 1: ['knight', 'guardian>heart'] },
+    hand: { 0: ['warlock', 'knight', 'encore', 'fireball', 'shift'], 1: ['knight', 'angel'] },
+    draws: { 0: ['rally', 'shadow', 'fireball', 'shift', 'rally', 'shadow', 'shift'], 1: ['shift', 'rally', 'fireball', 'shadow', 'rally', 'shift', 'shadow'] },
+  },
+  steps: [
+    chapter('Build a threat'),
+    tell('This is a staged Chain Exposure game. A ready Heart cannot be hit. First complete a full Chain, then land a later hit to win.'),
+    tell('Each turn gives one Battle and one Magic action. Battle deploys a creature or device, or attacks. Magic prepares a spell, casts your Chain, or recovers.'),
+    step('Your Knight is sideways: spent. Press Recover to ready it with Magic.', is('recover')),
+    step('Battle is still available. Deploy your Chain Warlock from your hand onto your side.', is('deploy', (m, g) => keyAt(g, m.cardId) === 'warlock')),
+    tell('Recover left Battle available, but used Magic: preparing or casting must wait. A ready Warlock is needed to cast.'),
+    end(), wait(),
+    chapter('Choose the order'),
+    tell('Prepare one spell per turn in any empty slot. They cast from I to III. Putting Encore last leaves space to build the spells it will repeat.'),
+    step('Drag Encore into slot III.', is('wind', (m, g) => keyAt(g, m.cardId) === 'encore' && m.pos === 2)),
+    step('Use Battle too: deploy the Knight from your hand.', is('deploy', (m, g) => keyAt(g, m.cardId) === 'knight')),
+    end(), wait(),
+    step('Prepare Fireball in slot II, before Encore.', is('wind', (m, g) => keyAt(g, m.cardId) === 'fireball' && m.pos === 1)),
+    step('The ready Heart is not a target, but the Field is. Attack an enemy Knight.', attackOn('knight')),
+    step('A second Knight gives this one a second attack. For this lesson, press Skip to keep the enemy Knight in play.', is('decline')),
+    end(), wait('The opponent recovers its Knight.'),
+    chapter('Protect the commitment'),
+    step('Prepare Shift in slot I. All three slots are now filled.', is('wind', (m, g) => keyAt(g, m.cardId) === 'shift' && m.pos === 0)),
+    step('Your ready Heart is safe already. Move your Guardian onto your Warlock to protect the caster.', is('reguard', (m, g) => keyAt(g, m.targetId) === 'warlock')),
+    tell('Your full Chain is public. Shift or Witch’s Kiss can remove a spell before you cast. Short casts are also allowed when you need an effect now.'),
+    end(), wait(),
+    chapter('Complete the Chain'),
+    step('Press Cast. The Warlock turns spent and the Chain begins.', is('release')),
+    step('Shift: send the enemy Guardian back to its hand.', is('shift', (m, g) => keyAt(g, m.targetId) === 'guardian')),
+    step('Fireball: hit a ready enemy Knight. The ready Heart is still unavailable.', is('fireball', (m, g) => theirs(g, m.targetId) && keyAt(g, m.targetId) === 'knight' && !locate(g, m.targetId).card.spent)),
+    step('Encore repeats Shift first. There is no enemy Guardian left. Press Skip; a skipped effect still completes its part of the Chain.', is('skip')),
+    step('Encore now repeats Fireball. Hit the spent enemy Knight to defeat it.', is('fireball', (m, g) => theirs(g, m.targetId) && keyAt(g, m.targetId) === 'knight' && !!locate(g, m.targetId).card.spent)),
+    tell('The whole Chain is finished. Their Heart is exposed permanently, and your turn has ended. You cannot attack it in the same turn.'),
+    wait('The opponent gets a normal response turn and deploys an Angel.'),
+    chapter('Convert the threat'),
+    tell('Exposure did not remove protection. An Angel takes an attack on the Heart instead. Rally cannot repair a Heart.'),
+    step('Recover with Magic to ready your spent Knight and Warlock. Battle remains yours.', is('recover')),
+    step('Attack the exposed Heart. The Angel takes this hit.', attackOn('heart')),
+    step('Your other Knight gives a second attack. The Angel is gone: hit the exposed Heart to win.', attackOn('heart', { second: true })),
+  ],
+  foe: (moves, g) => moves.find(m => g.turnNumber === 2 ? m.type === 'deploy' && keyAt(g, m.cardId) === 'knight'
+    : g.turnNumber === 6 ? m.type === 'recover'
+    : g.turnNumber === 10 ? m.type === 'deploy' && keyAt(g, m.cardId) === 'angel' : false),
+  done: g => g.winner === 0,
+  outro: 'You chose a spell order, protected the caster, completed the Chain, and answered the defender’s Angel. In a real game, a short cast may matter more than filling three slots. Exposure stays earned; later full casts do not force another handover. Try the Squire next.',
 };
 
 export class Tutor {

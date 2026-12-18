@@ -4,7 +4,7 @@
  * never look like geometry. They fade in over a moment while settling a few pixels inward; the one under the pointer turns white and lengthens slightly.
  */
 import * as THREE from 'three';
-import { CARD_W, CARD_H } from './layout.js?v=d73f4a3';
+import { CARD_W, CARD_H } from './layout.js?v=52156d5';
 
 const ARM = 11, ARM_FOCUS = 15, GAP = 3, GAP_FROM = 9, FADE_IN = 0.11, FADE_OUT = 0.09;
 const COLOR = { idle: '#efe7c6', idleRgb: [239, 231, 198], focus: '#ffffff' };
@@ -14,6 +14,41 @@ const unit = (x, y) => { const l = Math.hypot(x, y) || 1; return [x / l, y / l];
 export const portalPulse = (t, i = 0) => { const u = (((t - 0.5 - i * 0.25) % 4) + 4) % 4; return u < 0.9 ? Math.sin(Math.PI * u / 0.9) : 0; };
 /** A Lantern Keeper's flame: an uneven flicker (never a smooth pulse), 0 to 1, that the Keeper and every creature it lights share. */
 export const flame = (t) => Math.min(1, Math.max(0, 0.62 + 0.2 * Math.sin(t * 6.1) + 0.12 * Math.sin(t * 13.7 + 1.3) + 0.08 * Math.sin(t * 23.3 + 4.1) - (Math.sin(t * 1.7) > 0.93 ? 0.35 : 0)));
+/** Finders Keepers' shadow hand, seen from above reaching up the page (rows top to bottom, palm centre at row 9, column 8): an open claw, and the same hand gripping. */
+const HAND_OPEN = [
+  '......X........',
+  '...X..XX.X.....',
+  '...XX.XX.XX....',
+  '...XX.XX.XX.X..',
+  '...XX.XX.XX.XX.',
+  '...XX.XX.XX.XX.',
+  '...XXXXXXXXXXX.',
+  '...XXXXXXXXXXX.',
+  'X..XXXXXXXXXXX.',
+  'XX.XXXXXXXXXXX.',
+  '.XXXXXXXXXXXXX.',
+  '..XXXXXXXXXXXX.',
+  '...XXXXXXXXXX..',
+  '....XXXXXXXXX..',
+  '.....XXXXXXX...',
+  '.....XXXXXXX...'];
+const HAND_GRIP = [
+  '...............',
+  '...............',
+  '...............',
+  '...X..X..X.....',
+  '..XXX.XX.XX.X..',
+  '..XXXXXXXXXXXX.',
+  '...XXXXXXXXXXX.',
+  '...XXXXXXXXXXX.',
+  '.X.XXXXXXXXXXX.',
+  '.XXXXXXXXXXXXX.',
+  '..XXXXXXXXXXXX.',
+  '..XXXXXXXXXXXX.',
+  '...XXXXXXXXXX..',
+  '....XXXXXXXXX..',
+  '.....XXXXXXX...',
+  '.....XXXXXXX...'];
 const frac = (x) => ((x % 1) + 1) % 1;
 const hash = (s) => { let h = 0; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) | 0; return (h >>> 0) / 4294967296; };
 /** A point inside the frame `q`: `a` of the way along it, `b` of the way down it (in the card's own terms). */
@@ -71,6 +106,16 @@ export class Overlay {
    *   wave   a band of dithered pixels sweeping across the table from x0 to x1 over z0..z1 (Behind You)
    *   crack  jagged lines of pixels splitting out from (x, z) (a Heart that takes its first blow)
    *   hearts a few little pixel hearts floating up from (x, y, z) and going out (a Witch's Kiss)
+   *   links  a straight, taut pixel chain, flat and edge-on links in turn as in the Chain Warlock's picture, built link by link from card `from` to card `to`
+   *          (it follows them as they move) by `out` of its time, with a four-point sparkle where it reaches; from `back` the links dither out one after
+   *          another from the `from` end, into a last sparkle at `to` (`spark`: the sparkle's share of the time) (a Chain cast)
+   *   hand   a ghostly shadow hand of pixels on a long arm from (x, y, z) that lunges out to card `to` by `reach` seconds, slams down with its claws spread,
+   *          closes on it at `grip` and follows it wherever it is dragged, lets go at `let` and breaks up (Finders Keepers)
+   *   loop   the looping arrow in Encore's picture: three quarters of a circle of pixels with an arrowhead, round card `to` (it follows the card), drawing
+   *          itself and chasing once round, then thinning out
+   *   banner the war banner in Rally's picture: a spear shoots up out of the table beside card `to` (on its `side`, +1 right) and a flag unfurls from it,
+   *          the up-arrow cut out of the cloth; it ripples, then breaks up
+   *   chevrons three little up-arrows rising off card `to` one after another and going out
    */
   pixel(kind, x, z, o = {}) { this.px.push({ kind, x, z, t: 0, dur: 0.9, color: '#ffffff', r: 2, ...o, seed: Math.random() * 1000 }); }
   /** The target's four corners on screen, clockwise from the top left, or null if it is not there. */
@@ -379,6 +424,112 @@ export class Overlay {
           const s = 4, ox = cx + Math.sin(b.seed + i * 2.4) * 50 + Math.sin(life * 5 + i) * 6, oy = cy - (b.lift ?? 90) - life * 80;
           g.globalAlpha = (1 - life) * Math.min(1, life * 6);
           shape.forEach((row, r) => [...row].forEach((ch, k) => { if (ch === 'X') g.fillRect(Math.round(ox + (k - 2) * s), Math.round(oy + (r - 2) * s), s, s); }));
+        }
+      } else if (b.kind === 'links') {
+        // Chain Warlock revision 10 Dec (CHAIN-WARLOCK.md, idea 1): taut and straight, never sagging; whole links snap in one after another by `out`; from
+        // `back` they go again link by link from the Warlock's end, each stepping through the art's dither (solid, checker, a few pixels, gone) as the next
+        // one starts, so the chain is drawn into the spell; the last goes out into a second sparkle at the end.
+        const end = (id, x, z) => { const c = id && this.scene.cards.get(id); return c ? at(c.s.x.x, c.s.z.x, c.s.y.x + 0.1) : at(x, z, 0.3); };
+        const [ax, ay] = end(b.from, b.x, b.z), [bx, by] = end(b.to, b.x2, b.z2), out = b.out ?? 0.3, back = b.back ?? 0.6, sp = b.spark ?? 0.15;
+        const len = Math.hypot(bx - ax, by - ay), pitch = P * 4, N = Math.max(2, Math.floor(len / pitch)), [dx, dy] = unit(bx - ax, by - ay), [nx, ny] = [-dy, dx];
+        const shown = Math.min(N, Math.floor(N * u / out) + 1), d = (1 - back) / (N + 2);
+        const FLAT = [[-1, -1], [0, -1], [1, -1], [-2, 0], [2, 0], [-1, 1], [0, 1], [1, 1]], EDGE = [[-2, 0], [-1, 0], [0, 0], [1, 0], [2, 0]];
+        g.globalAlpha = 1;
+        for (let i = 0; i < shown; i++) {
+          const stage = u < back ? 0 : Math.floor((u - back - i * d) / d);                 // 0 solid, 1 checker, 2 a few pixels, 3 gone
+          if (stage >= 3) continue;
+          const s = (i + 0.5) / N, cx = ax + (bx - ax) * s, cy = ay + (by - ay) * s;
+          (i & 1 ? EDGE : FLAT).forEach(([a, c], j) => { if (stage <= 0 || (stage === 1 ? !(j & 1) : j % 3 === 0)) sq(cx + (dx * a + nx * c) * P, cy + (dy * a + ny * c) * P); });
+        }
+        for (const s0 of [out, 1 - sp]) {                                                  // the sparkle in the picture: where the chain takes hold, and where it goes in
+          const spark = (u - s0) / sp; if (spark <= 0 || spark >= 1) continue;
+          const k = Math.sin(Math.PI * spark), arm = Math.round((s0 === out ? 1 : 0.5) + (s0 === out ? 2 : 1.5) * k);
+          g.globalAlpha = k;
+          for (let j = -arm; j <= arm; j++) { sq(bx + j * P, by); sq(bx, by + j * P); }
+          g.fillStyle = '#ffffff'; sq(bx, by); g.fillStyle = b.color;
+        }
+      } else if (b.kind === 'hand') {
+        const c = this.scene.cards.get(b.to), [ox, oy] = at(b.x, b.z, b.y ?? 1.6);
+        const [tx, ty] = c ? at(c.s.x.x, c.s.z.x, c.s.y.x + 0.2) : at(b.x2, b.z2, 0.3);
+        const [ux, uy] = c ? at(c.s.x.x + 1, c.s.z.x, c.s.y.x + 0.2) : [tx + 40, ty];
+        const T = b.t, reach = b.reach ?? 0.2, grip = b.grip ?? 0.35, letGo = b.let ?? 0.8;
+        const lunge = Math.min(1, T / reach), go = 1 - Math.pow(1 - lunge, 3), slam = T < reach ? 0 : Math.max(0, 1 - (T - reach) / 0.14);
+        const gone = T < letGo ? 0 : Math.min(1, (T - letGo) / Math.max(0.01, b.dur - letGo)), fade = (1 - gone) * Math.min(1, T / 0.04);
+        const cell = Math.max(3, Math.round(Math.hypot(ux - tx, uy - ty) * CARD_W * (c?.s.scale?.x ?? 1) / 10) * (0.55 + 0.45 * go) * (1 + 0.18 * slam));     // the hand is about a card and a half long; it grows as it lunges out, and splays as it slams
+        const hx = ox + (tx - ox) * go, hy = oy + (ty - oy) * go, [dx, dy] = unit(tx - ox || 1e-3, ty - oy), [nx, ny] = [-dy, dx];
+        const lift = T < reach ? 1 - go * 0.85 : T < grip ? 0 : T < letGo ? 0.25 : 0.25 + gone;      // how high it is over the table: its shadow lies further off the higher it is
+        const shape = T >= grip && T < letGo + 0.05 ? HAND_GRIP : HAND_OPEN, sz = Math.ceil(cell) + 1;
+        const spot = (r, col, sx = 0, sy = 0) => { const i = 9 - r, j = col - 8; return [hx + (dx * i + nx * j) * cell + sx, hy + (dy * i + ny * j) * cell + sy]; };
+        const has = (r, col) => shape[r]?.[col] === 'X';
+        // the arm: from where it came to the wrist, a ghostly band that is solid near the hand and thins to a dither toward its root; lilac at its edges
+        const [wx, wy] = spot(15.5, 8), alen = Math.hypot(wx - ox, wy - oy);
+        for (let s = 0; s < alen; s += cell) {
+          const k = s / Math.max(1, alen), w = k < 0.35 ? 1 : 2, wob = Math.sin(s / cell * 0.6 + b.seed + T * 10) * cell * 0.5 * (1 - k);
+          for (let j = -w; j <= w; j++) {
+            const n = Math.round(s / cell) + j; if (k < 0.6 && n & 1) continue; if (k < 0.25 && n % 3) continue;
+            if (gone > 0 && (n * 7 + Math.floor(T * 20)) % 4 < gone * 4) continue;
+            const edge = Math.abs(j) === w; g.globalAlpha = fade * (0.2 + 0.7 * k) * (edge ? 1 : 0.55); g.fillStyle = edge ? b.color : (n & 1 ? b.color : (b.shade ?? '#160b1c'));
+            g.fillRect(Math.round(ox + (wx - ox) * k + nx * (j * cell + wob)), Math.round(oy + (wy - oy) * k + ny * (j * cell + wob)), sz, sz);
+          }
+        }
+        const cells = []; shape.forEach((row, r) => [...row].forEach((ch, col) => { if (ch === 'X') cells.push([r, col]); }));
+        const breaks = (r, col) => gone > 0 && (r * 5 + col * 3 + Math.floor(T * 24)) % 5 < gone * 5;
+        g.fillStyle = '#000';                                                              // its shadow on the table, dark and dithered, that closes in under it as it comes down
+        for (const [r, col] of cells) { if ((r + col) & 1 || breaks(r, col)) continue; const [px, py] = spot(r, col, lift * cell * 2.5, lift * cell * 4); g.globalAlpha = fade * 0.7; g.fillRect(Math.round(px), Math.round(py), sz, sz); }
+        for (const [r, col] of cells) {                                                    // the hand: edged in lilac, a ghostly lilac dither through it
+          if (breaks(r, col)) continue;
+          const rim = !has(r - 1, col) || !has(r + 1, col) || !has(r, col - 1) || !has(r, col + 1), [px, py] = spot(r, col);
+          g.fillStyle = rim || (r + col) & 1 ? b.color : (b.shade ?? '#160b1c'); g.globalAlpha = fade * (rim ? 1 : (r + col) & 1 ? 0.35 + 0.45 * slam : 0.45);      // see-through: the card it holds shows through it
+          g.fillRect(Math.round(px), Math.round(py), sz, sz);
+        }
+        g.fillStyle = b.color;
+      } else if (b.kind === 'loop') {
+        const c = this.scene.cards.get(b.to); if (!c) continue;
+        const [cx, cy] = at(c.s.x.x, c.s.z.x, c.s.y.x), [ux, uy] = at(c.s.x.x + 1, c.s.z.x, c.s.y.x), unitPx = Math.hypot(ux - cx, uy - cy);
+        const R = unitPx * CARD_H * (c.s.scale?.x ?? 1) * 0.58, rx = R * 0.85, ry = R;           // a little taller than wide, like the card it rings
+        const draw = ease(Math.min(1, u / 0.35)), turn = ease(u) * Math.PI * 2, fade = u < 0.7 ? 1 : 1 - (u - 0.7) / 0.3, arc = 1.5 * Math.PI * draw, N = Math.max(24, Math.round(arc * R / P));
+        const head = -Math.PI / 2 + turn, pt = (a, rr = 0) => [cx + Math.cos(a) * (rx + rr), cy + Math.sin(a) * (ry + rr)];
+        for (let i = 0; i <= N; i++) {
+          const s = i / N, a = head - arc * (1 - s);                                          // from the tail (s = 0) to the head (s = 1)
+          if (s < 0.3 && (i + Math.floor(u * 12)) & 1) continue;                               // the tail dithers out
+          if (fade < 1 && (i * 7 + Math.floor(u * 20)) % 3 === 0) continue;
+          g.globalAlpha = fade * (0.35 + 0.65 * s);
+          for (const rr of [-P, 0, P]) { const [px, py] = pt(a, rr); sq(px, py); }
+        }
+        if (draw > 0.2) {                                                                      // the arrowhead, pointing on round the circle
+          const [hx, hy] = pt(head), tx = -Math.sin(head) * rx, ty = Math.cos(head) * ry, [dx, dy] = unit(tx, ty), [nx, ny] = [-dy, dx];
+          g.globalAlpha = fade;
+          for (let k = 0; k <= 5; k++) for (let j = -k; j <= k; j++) sq(hx + dx * P * (3 - k) + nx * j * P, hy + dy * P * (3 - k) + ny * j * P);     // a solid triangle of pixels, its point ahead
+        }
+      } else if (b.kind === 'banner' || b.kind === 'chevrons') {
+        const c = this.scene.cards.get(b.to); if (!c) continue;
+        const [cx, cy] = at(c.s.x.x, c.s.z.x, c.s.y.x), [ux, uy] = at(c.s.x.x + 1, c.s.z.x, c.s.y.x), unitPx = Math.hypot(ux - cx, uy - cy) * (c.s.scale?.x ?? 1);
+        if (b.kind === 'chevrons') {
+          for (let n = 0; n < 3; n++) {
+            const life = (u - n * 0.18) / 0.55; if (life <= 0 || life >= 1) continue;
+            const y = cy - unitPx * CARD_H * 0.15 - life * unitPx * CARD_H * 0.55, w = 3;
+            g.globalAlpha = (1 - life) * Math.min(1, life * 5);
+            for (let k = -w; k <= w; k++) { sq(cx + k * P, y + Math.abs(k) * P); sq(cx + k * P, y + Math.abs(k) * P + P); }
+          }
+        } else {
+          const side = b.side ?? 1, pole = unitPx * CARD_H * 1.05, bx = cx + side * unitPx * CARD_H * 0.62, by = cy + unitPx * CARD_H * 0.25;
+          const rise = ease(Math.min(1, u / 0.2)), unfurl = ease(Math.max(0, Math.min(1, (u - 0.12) / 0.25))), gone = u < 0.8 ? 0 : (u - 0.8) / 0.2;
+          const top = by - pole * rise, broken = (i, j) => gone > 0 && (i * 7 + j * 3 + Math.floor(u * 30)) % 5 < gone * 5;
+          g.globalAlpha = 1;
+          for (let y = by, i = 0; y >= top; y -= P, i++) if (!broken(i, 0)) { sq(bx, y); if (y > by - P * 4) sq(bx + side * P * 0.5, y); }     // the spear shaft, a grip at its foot
+          if (rise > 0.6 && !broken(0, 1)) for (let k = 0; k <= 4; k++) for (let j = -Math.floor(k / 2); j <= Math.floor(k / 2); j++) sq(bx + j * P, top - (4 - k) * P);      // its head
+          const W = pole * 0.85 * unfurl, H = pole * 0.62, cols = Math.max(1, Math.floor(W / P)), rows = Math.floor(H / P);
+          for (let i = 0; i < cols; i++) {
+            const a = i / Math.max(1, cols - 1), wave = Math.sin(u * 14 - a * 4) * P * 1.4 * a, tail = 1 - 0.18 * a;      // the free end flutters more, and the cloth narrows toward it
+            for (let j = 0; j < rows * tail; j++) {
+              const v = j / Math.max(1, rows * tail - 1), du = Math.abs(a - 0.45) * (pole * 0.85) / H;     // across, in the cloth's heights, so the arrow keeps its shape
+              if (unfurl > 0.7 && v > 0.1 && v < 0.52 && du < (v - 0.1) * 0.85) continue;      // the up-arrow cut out of the cloth: its head...
+              if (unfurl > 0.7 && v >= 0.52 && v < 0.9 && du < 0.15) continue;                 // ...and its shaft
+              if (broken(i, j + 2)) continue;
+              const fold = Math.sin(u * 14 - a * 5 + 1.2) > 0.55 && (i + j) & 1;         // a dithered shadow running through the folds
+              g.globalAlpha = fold ? 0.5 : 1; sq(bx + side * (P + i * P), top + P + j * P + wave + (H * (1 - tail)) / 2 * a);
+            }
+          }
         }
       } else if (b.kind === 'embers') {
         for (let i = 0; i < 9; i++) {

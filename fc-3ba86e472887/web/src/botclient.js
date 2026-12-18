@@ -3,11 +3,14 @@
  * move for the player whose turn it is. Asking again about the same position returns the same promise, so a game paused while its bot was thinking plays
  * the move it had chosen. `stop` ends the thread (a new game, or leaving). Where a worker cannot run, the bot thinks on the page as it used to.
  */
-import { makeBot, PROFILES } from './bot.js?v=d73f4a3';
+import { makeBot, PROFILES } from './bot.js?v=52156d5';
+import { viewFor, isExposureMode } from '../../src/index.js?v=52156d5';
+import { createSampler } from './sampled-view.js?v=52156d5';
 
-export function createBots(players, spawn = () => new Worker(new URL('./botworker.js?v=d73f4a3', import.meta.url), { type: 'module' })) {
+export function createBots(players, spawn = () => new Worker(new URL('./botworker.js?v=52156d5', import.meta.url), { type: 'module' })) {
   let worker = null, local = null, next = 0, asked = null;
   const waiting = new Map();
+  const samples = players.map(p => p && createSampler(p.seed));
   const here = (game) => { local ??= players.map((p) => p && makeBot(PROFILES[p.profileId], p.seat, p.seed)); return local[game.turn].move(game); };
   /** The worker failed to load or died: answer what is waiting, and everything after, on the page. */
   const fall = (e) => {
@@ -25,11 +28,12 @@ export function createBots(players, spawn = () => new Worker(new URL('./botworke
   return {
     move(game) {
       if (asked?.game === game) return asked.move;
+      const state = isExposureMode(game.settings?.mode) ? samples[game.turn](viewFor(game, game.turn)) : game;
       const move = new Promise((ok, fail) => {
-        if (!worker) { try { ok(here(game)); } catch (e) { fail(e); } return; }
+        if (!worker) { try { ok(here(state)); } catch (e) { fail(e); } return; }
         const id = ++next;
-        waiting.set(id, { game, ok, fail });
-        worker.postMessage({ id, seat: game.turn, game });
+        waiting.set(id, { game: state, ok, fail });
+        worker.postMessage({ id, seat: game.turn, game: state });
       });
       asked = { game, move };
       return move;

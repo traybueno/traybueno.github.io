@@ -3,7 +3,7 @@
  * `{ players: [{ profileId, seat, seed } | null, ...] }` once, then `{ id, seat, game }` for each move; the answer is `{ id, move }` or `{ id, error }`.
  * The bots live here for the whole game, so their random numbers and planned turn carry over from move to move. botclient.js is the page's side.
  */
-import { makeBot, PROFILES } from './bot.js?v=d73f4a3';
+import { makeBot, PROFILES } from './bot.js?v=52156d5';
 
 let bots = [];
 onmessage = ({ data }) => {

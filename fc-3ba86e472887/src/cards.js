@@ -51,6 +51,7 @@ export const CHAIN_MAX = 3;
  * The reference card: the rules every card shares, printed once so the card texts stay short (docs/REFERENCE.md says the same). Words only, no numbers.
  * It is structured so a front end can lay it out as a picture rather than a block of text; each part has a `topic` the front end may draw an icon for.
  *   turn   the turn in order: `steps` (Draw, then the two actions side by side, then End), `instants` (a band beside the whole turn), `note`
+ *          (the actions step may carry a `lead`, a line printed above its two boxes)
  *   cards  `states` (the life of a card: ready, spent, defeated, and what moves it on), then `rows` of one rule each, and the `goal`
  */
 export const REFERENCE = {
@@ -84,27 +85,40 @@ export const REFERENCE = {
 /**
  * The game modes. `original` is the game as rules.js plays it and is the default; `simple-tokyo` is the shorter rulebook of rules-simple.js (27 Nov 2026).
  * A mode is chosen when the game is made (`newGame(seed, { mode })`) and kept in `state.settings.mode`; the deck is the same in both.
+ * `archived: true` (10 Dec 2026, designer): the mode is retired from the interface (only Original and Warlock are offered); its rules stay in the engine for scripts and old logs.
  */
 export const DEFAULT_MODE = 'original';
 export const MODES = {
   original: { name: 'Original', blurb: 'Two actions a turn: one for the table, one for the Chain.' },
-  'simple-tokyo': { name: 'simple-tokyo', blurb: 'One thing a turn: draw, play a card, or use one.' },
+  'simple-tokyo': { name: 'simple-tokyo', blurb: 'One thing a turn: draw, play a card, or use one.', archived: true },
   warlock: { name: 'Warlock', blurb: 'Your Warlock casts your Chain, and turns spent doing it.' },
-  warlock2: { name: 'Warlock V2', blurb: 'Warlock, with Kiss and Rally as spells and two new Knights.' },
-  'warlock-slim': { name: 'Warlock-Slim', blurb: 'Prepare once, then act with every ready creature.' },
+  'prepare-act': { name: 'Prepare & Act', blurb: 'Warlock, with a turn of Prepare and Act: deploy, then attack, release or rest.', archived: true },
+  warlock2: { name: 'Warlock V2', blurb: 'Warlock, with Kiss and Rally as spells and two new Knights.', archived: true },
+  'warlock-slim': { name: 'Warlock-Slim', blurb: 'Prepare once, then act with every ready creature.', archived: true },
+  'one-move': { name: 'One Move', blurb: 'One move a turn: play a card, use a ready one, or Rest.', archived: true },
+  // 15 Dec 2026 (studies/2026-12-15-payoff-arc): the Warlock mode with a new way to win, offered for a playtest beside the other modes (`experimental`). Built on V2 first; moved onto the Warlock mode the same day (designer: V2 was the wrong base)
+  'chain-exposure': { name: 'Chain Exposure (test)', blurb: 'Experimental Warlock: choose your spell slots. Recover uses Magic. A ready Heart can’t be hit. Cast a full Chain to the end to expose the enemy Heart for good; your turn ends, then one hit wins.', experimental: true },
 };
 /** Does `mode` play Warlock V2's cards (V2 itself, or Warlock-Slim, which is V2 with a different turn)? */
 export const isV2Mode = (mode) => mode === 'warlock2' || mode === 'warlock-slim';
+/** Chain Exposure (15 Dec 2026, studies/2026-12-15-payoff-arc): the Warlock deck, with a new Heart objective and revision-two preparation/recovery (rules.js `exposure`). */
+export const isExposureMode = (mode) => mode === 'chain-exposure';
 /** Warlock-Slim (7 Dec 2026, designer): V2 with one preparation a turn and no limit on acting but readiness. */
 export const isSlimMode = (mode) => mode === 'warlock-slim';
 /** Is `mode` one of the Warlock modes (`warlock`; `warlock2`, which is the Warlock mode plus the changes behind `v2` in rules.js; or `warlock-slim`)? */
-export const isWarlockMode = (mode) => mode === 'warlock' || isV2Mode(mode);
+export const isWarlockMode = (mode) => isWarlockBase(mode) || isPrepareAct(mode) || isV2Mode(mode);
+/** Does `mode` play the Warlock mode's own deck, cards and turn (the Warlock mode itself, or Chain Exposure, which revises the Heart objective and Magic choices)? A front end asks this for the Warlock card's words (Cast, Deploy). */
+export const isWarlockBase = (mode) => mode === 'warlock' || isExposureMode(mode);
+/** Prepare & Act (10 Dec 2026, designer): the Warlock mode's cards and deck with a turn of one Prepare (deploy any card) and one Act (attack, release or rest), and a Guardian that stays when its card leaves play. */
+export const isPrepareAct = (mode) => mode === 'prepare-act';
 /** The Warlock mode's deck (3 Dec 2026): the original less one Fireball, plus two Encores and one Finders Keepers, 28 cards. Each player's Warlock starts in hand, outside the deck. */
 const WARLOCK_DECK = { ...DECK, fireball: 2, encore: 2, finders: 1 };
 /** Warlock V2's deck (5 Dec 2026, step 1 of the hooks set): the Warlock mode's, with two of the four Knights made a Jailer and a Summoned Knight, 28 cards. Step 2 (6 Dec 2026): one of the two Angels is a Magic Angel. Step 4 (6 Dec 2026, designer): Heaven's Resolve is retired for now. 7 Dec 2026 (designer): the original Maniac is retired and one plain Knight remains, printed as the Maniac (key `knight`, `WARLOCK2_CARDS`), 25 cards. Later on 7 Dec 2026 (designer): the two Angels are one original Angel and one `avengingangel`; the Magic Angel is out. Later still (designer, while the deck is being reworked): both Angels are the original Angel (`avengingangel` stays printable but is in no deck). Then (designer): three plain Knights, still printed as the Maniac, 27 cards. 9 Dec 2026 (designer, from studies/2026-12-08-v2-tuning/REPORT-STAGE2.md): one Guardian and one Shift fewer, 25 cards (the Guardian that starts on each Heart is outside the deck and stays). */
 const WARLOCK2_DECK = (({ resolve, maniac, ...rest }) => ({ ...rest, knight: 3, jailer: 1, summoned: 1, angel: 2, guardian: 1, shift: 1 }))(WARLOCK_DECK);
 /** The deck a mode shuffles: simple-tokyo has no Rally (29 Nov 2026: readying is a turn's one thing, so a Rally did nothing a creature can't do itself). */
-export const deckFor = (mode = DEFAULT_MODE) => (mode === 'simple-tokyo' ? Object.fromEntries(Object.entries(DECK).filter(([k]) => k !== 'rally')) : mode === 'warlock' ? WARLOCK_DECK : isV2Mode(mode) ? WARLOCK2_DECK : DECK);
+/** One Move's deck (10 Dec 2026, studies/2026-12-10-one-move/DESIGN.md): 24 cards. Each player's Heart and Chain Warlock are outside it. */
+const ONEMOVE_DECK = { knight: 4, maniac: 1, jailer: 1, guardian: 3, angel: 1, lantern: 1, portal: 1, resolve: 1, fireball: 2, shadow: 2, encore: 1, behind: 1, shift: 1, kiss: 1, rally: 1, summoned: 1, finders: 1 };
+export const deckFor = (mode = DEFAULT_MODE) => (mode === 'one-move' ? ONEMOVE_DECK : mode === 'simple-tokyo' ? Object.fromEntries(Object.entries(DECK).filter(([k]) => k !== 'rally')) : isWarlockBase(mode) || isPrepareAct(mode) ? WARLOCK_DECK : isV2Mode(mode) ? WARLOCK2_DECK : DECK);
 /** What simple-tokyo prints differently: the eight texts that change, and no instant creatures. A card not listed is the same in both modes. */
 const SIMPLE_CARDS = {
   knight: { text: 'Attacks.' },
@@ -146,13 +160,44 @@ const WARLOCK2_CARDS = {
   portal: { text: 'Attacks can hit guarded cards, but not a Heart.' },
 };
 const WARLOCK2_ALL = Object.fromEntries(Object.entries(WARLOCK_ALL).map(([key, c]) => [key, { ...c, ...WARLOCK2_CARDS[key] }]));
+/** What Chain Exposure prints differently from the Warlock mode: the Heart objective and the Magic cost of Recover on Heaven’s Resolve. Rally already readies creatures only. */
+const EXPOSURE_CARDS = {
+  resolve: { text: 'Your Recover readies all your creatures. Recover uses your Magic action.' },
+  heart: { text: 'Can’t be hit while ready. When the enemy finishes casting a Chain that began with all three slots filled, this turns spent for good and their turn ends. A hit while it is spent defeats it.' },
+};
+const EXPOSURE_ALL = Object.fromEntries(Object.entries(WARLOCK_ALL).map(([key, c]) => [key, { ...c, ...EXPOSURE_CARDS[key] }]));
 /** What Warlock-Slim prints differently from V2: the Guardian's move is a preparation, and the Warlock casts prepared spells and no longer enters spent. */
 const SLIM_CARDS = {
   guardian: { text: 'Guards the card it’s on. While ready, you may prepare by moving it to another of your cards.' },
   warlock: { text: 'Casts your prepared spells. It goes back to your hand when defeated.' },
 };
 const SLIM_ALL = Object.fromEntries(Object.entries(WARLOCK2_ALL).map(([key, c]) => [key, { ...c, ...SLIM_CARDS[key] }]));
-export const cardsFor = (mode = DEFAULT_MODE) => (mode === 'simple-tokyo' ? SIMPLE_ALL : mode === 'warlock' ? WARLOCK_ALL : mode === 'warlock2' ? WARLOCK2_ALL : mode === 'warlock-slim' ? SLIM_ALL : CARDS);
+/** What One Move prints: every card it plays, rewritten from first principles (10 Dec 2026). Kiss, Rally and the Summoned Knight are spells; no instants. */
+const ONEMOVE_CARDS = {
+  heart: { text: 'A hit spends it. A hit while it is spent defeats it, and you lose.' },
+  warlock: { text: 'Use: cast your Chain. When defeated, it goes back to your hand.' },
+  knight: { text: 'Attacks. Another ready Knight of yours may attack alongside it.' },
+  maniac: { instant: false, text: 'Attacks, even while spent.' },
+  jailer: { text: 'Attacks, then stands on the card it hit. That card can’t ready while the Jailer stands on it.' },
+  guardian: { text: 'Guards the card it stands on. Use: move it to another of your cards.' },
+  angel: { text: 'If your Heart would be defeated, this is defeated instead.' },
+  lantern: { instant: false, text: 'Your spent creatures are guarded.' },
+  portal: { text: 'Your attacks can hit guarded cards.' },
+  resolve: { text: 'Attacking doesn’t spend your attackers.' },
+  fireball: { text: 'Hit an enemy card.' },
+  shadow: { text: 'One of your attackers attacks, even if spent.' },
+  encore: { text: 'Cast the spell above this again.' },
+  behind: { text: 'Hit every creature, yours too.' },
+  shift: { text: 'Return an enemy card in play, other than a Heart, to its owner’s hand.' },
+  kiss: { kind: 'spell', text: 'Take a spell from the enemy’s Chain into your hand.' },
+  rally: { kind: 'spell', text: 'Ready one of your cards.' },
+  summoned: { kind: 'spell', text: 'Enters play as a ready Knight.' },
+  finders: { text: 'Take a spent enemy creature or device.' },
+};
+const ONEMOVE_ALL = Object.fromEntries(Object.entries(CARDS).map(([key, c]) => [key, { ...c, ...ONEMOVE_CARDS[key] }]));
+/** What Prepare & Act prints differently from the Warlock mode: Recover is called Rest. */
+const PA_ALL = { ...WARLOCK_ALL, resolve: { ...WARLOCK_ALL.resolve, text: 'Your Rest readies all your creatures.' } };
+export const cardsFor = (mode = DEFAULT_MODE) => (mode === 'one-move' ? ONEMOVE_ALL : isPrepareAct(mode) ? PA_ALL : mode === 'simple-tokyo' ? SIMPLE_ALL : mode === 'warlock' ? WARLOCK_ALL : mode === 'warlock2' ? WARLOCK2_ALL : mode === 'warlock-slim' ? SLIM_ALL : isExposureMode(mode) ? EXPOSURE_ALL : CARDS);
 
 /** The reference card of simple-tokyo, in the same shape as `REFERENCE`. */
 const REFERENCE_SIMPLE = {
@@ -180,8 +225,68 @@ const REFERENCE_SIMPLE = {
     goal: { topic: 'heart', text: 'Defeat the enemy Heart.' },
   },
 };
-/** The reference card of the Warlock mode: the original's, with the lines the Warlock changes. */
+/**
+ * The reference card of the Warlock mode, cut to the fewest words (10 Dec 2026, designer: "as simple as possible", both sides). Nothing a card already says
+ * is repeated here: the Maniac's spent attack, Rally and Heaven's Resolve readying, the Guardian's free move and the Warlock going back to hand are on those cards.
+ * One rule a row. No rule changed. (The old wording is `REFERENCE_WARLOCK_V2BASE` below, which the archived V2 and Slim cards still build on.)
+ */
 const REFERENCE_WARLOCK = {
+  turn: {
+    title: 'Your Turn',
+    steps: [
+      { topic: 'draw', name: 'Draw', text: '' },
+      { topic: 'actions', lead: 'Each turn, one Battle action and one Magic action.', text: 'Either order, even between spells. Skip either.', actions: [
+        { topic: 'field', name: 'Battle', options: ['Deploy (a creature or device)', 'Attack (one Knight or Maniac)', 'Recover (ready your spent Knights, Maniacs and Warlock)'] },
+        { topic: 'chain', name: 'Magic', options: ['Deploy (a spell, into the top free slot)', 'Cast (your ready Warlock casts your spells, top down; skip any)'] },
+      ] },
+      { topic: 'end', name: 'End', text: '' },
+    ],
+    instants: { topic: 'instant', name: 'Free', text: 'Witch’s Kiss, any time. It uses neither.', under: 'actions' },      // a slim box under Battle and Magic, so the two boxes get the card's width (10 Dec 2026)
+    note: 'Your Chain Warlock starts in your hand. Deploy it with Battle. Card effects never use Battle or Magic.',
+  },      // Battle and Magic (10 Dec 2026, designer, studies/2026-12-10-turn-card): the Field and Chain actions renamed, Wind and Release printed as Deploy and Cast; no rule changed
+  cards: {
+    title: 'The Cards',
+    states: { topic: 'states', steps: ['Ready', 'Spent', 'Defeated'], by: 'hit', caption: 'Upright is ready. Sideways is spent. Attacking or casting spends a creature.' },
+    rows: [
+      { topic: 'spent', text: 'Spent creatures can’t attack, cast or move. Their effects still work.' },
+      { topic: 'device', text: 'Devices enter spent and stay spent.' },
+      { topic: 'guard', text: 'Guarded cards can’t be hit. Guardians, Angels and Lantern Keepers are never guarded.' },
+      { topic: 'guard', text: 'A Guardian whose card leaves play goes back to your hand.' },
+      { topic: 'pile', text: 'With your pile empty, nothing of yours is guarded.' },
+    ],
+  },      // no `goal` and no "only Knights and Maniacs attack" (10 Dec 2026, designer: the cards speak for themselves)
+};
+/**
+ * The reference card of Prepare & Act (10 Dec 2026, designer): one Prepare box (deploy any card: onto the table, or a spell into the Chain) and one Act box
+ * (attack, release, or rest), with the instants box under them. A Guardian stays when its card leaves play, so the cards side has no Guardian row.
+ */
+const REFERENCE_PA = {
+  turn: {
+    title: 'Your Turn',
+    steps: [
+      { topic: 'draw', name: 'Draw', text: '' },
+      { topic: 'actions', text: 'One of each, in either order. Skip either.', actions: [
+        { topic: 'prepare', name: 'Prepare', options: ['Deploy (any card: onto the table, or a spell into the next Chain slot)'] },
+        { topic: 'acting', name: 'Act', options: ['Attack', 'Release (your ready Warlock casts top down; skip any)', 'Rest (ready your spent Knights, Maniacs and Warlock)'] },
+      ] },
+      { topic: 'end', name: 'End', text: '' },
+    ],
+    instants: { topic: 'instant', name: 'Instants', text: 'any time on your turn.', under: 'actions' },
+    note: 'Your Chain Warlock starts in your hand. Card effects never use your Prepare or Act.',
+  },
+  cards: {
+    title: 'The Cards',
+    states: { topic: 'states', steps: ['Ready', 'Spent', 'Defeated'], by: 'hit', caption: 'Upright is ready. Sideways is spent. Attacking or casting spends a creature.' },
+    rows: [
+      { topic: 'spent', text: 'Spent creatures can’t attack, cast or move. Their effects still work.' },
+      { topic: 'device', text: 'Devices enter spent and stay spent.' },
+      { topic: 'guard', text: 'Guarded cards can’t be hit. Guardians, Angels and Lantern Keepers are never guarded.' },
+      { topic: 'pile', text: 'With your pile empty, nothing of yours is guarded.' },
+    ],
+  },
+};
+/** The Warlock mode's reference card as printed until 10 Dec 2026: the original's, with the lines the Warlock changes. Warlock V2 and Warlock-Slim (archived 9 Dec 2026) still build on it, so their cards did not change. */
+const REFERENCE_WARLOCK_V2BASE = {
   turn: {
     ...REFERENCE.turn,
     instants: { ...REFERENCE.turn.instants, text: 'Witch’s Kiss, any time on your turn. Rally is a spell: wind it.' },      // no instant creatures in this mode (the Maniac since round 2, the Lantern Keeper since 4 Dec 2026)
@@ -209,16 +314,33 @@ const REFERENCE_WARLOCK = {
 /** The reference card of Warlock V2: the Warlock mode's, with no instants. The band beside the turn says so, and where Kiss and Rally went. */
 const REFERENCE_WARLOCK2 = {
   turn: {
-    ...REFERENCE_WARLOCK.turn,
+    ...REFERENCE_WARLOCK_V2BASE.turn,
     instants: { topic: 'instant', name: 'No instants', text: 'Witch’s Kiss, Rally and the Summoned Knight are spells: wind them.' },
     note: 'Card effects never use your actions.',
-    steps: REFERENCE_WARLOCK.turn.steps.map((st) => (st.actions ? { ...st, actions: st.actions.map((a) => (a.topic === 'field' ? { ...a, options: ['Deploy', 'Attack', 'Recover (ready your spent attackers and Chain Warlocks)'] } : a)) }
+    steps: REFERENCE_WARLOCK_V2BASE.turn.steps.map((st) => (st.actions ? { ...st, actions: st.actions.map((a) => (a.topic === 'field' ? { ...a, options: ['Deploy', 'Attack', 'Recover (ready your spent attackers and Chain Warlocks)'] } : a)) }
       : st.topic === 'draw' ? { ...st, text: 'You start with a Chain Warlock in hand. Draw a card unless you already hold seven or more. The first player skips their opening draw.' } : st)),      // 7 Dec 2026, designer: the hand limit (`handLimitFor`) stops the draw; nothing is discarded
   },
   cards: {
-    ...REFERENCE_WARLOCK.cards,
-    rows: REFERENCE_WARLOCK.cards.rows.map((r) => (r.topic === 'attack' ? { topic: 'attack', text: 'Maniacs, Jailers and Summoned Knights attack.' }
+    ...REFERENCE_WARLOCK_V2BASE.cards,
+    rows: REFERENCE_WARLOCK_V2BASE.cards.rows.map((r) => (r.topic === 'attack' ? { topic: 'attack', text: 'Maniacs, Jailers and Summoned Knights attack.' }
       : r.topic === 'spent' ? { ...r, text: 'A spent creature can’t attack, cast or move (except a Maniac, which dies attacking spent), but what it guards or protects still holds. Rally readies any creature a Jailer isn’t holding, or your spent Heart.' } : r)),
+  },
+};
+/**
+ * The reference card of Chain Exposure: the Warlock mode's, with a goal saying how a Heart now falls (15 Dec 2026, studies/2026-12-15-payoff-arc/PLAYTEST-RULES.md;
+ * the Warlock card has no goal since 10 Dec 2026, but here the way to win is new). Words only, no numbers: a full Chain is one with all three slots filled.
+ */
+const REFERENCE_EXPOSURE = {
+  turn: {
+    ...REFERENCE_WARLOCK.turn,
+    steps: REFERENCE_WARLOCK.turn.steps.map(step => !step.actions ? step : ({ ...step, actions: [
+      { topic: 'field', name: 'Battle', options: ['Deploy (a creature or device)', 'Attack (one Knight or Maniac)'] },
+      { topic: 'chain', name: 'Magic', options: ['Deploy (a spell into any empty Chain slot)', 'Cast (your ready Warlock casts top down; skip any)', 'Recover (ready your spent Knights, Maniacs and Warlock)'] },
+    ] })),
+  },
+  cards: {
+    ...REFERENCE_WARLOCK.cards,
+    goal: { topic: 'heart', text: 'A ready Heart can’t be hit. Cast a full Chain to the end (all three slots filled when you began) to turn the enemy Heart spent for good; your turn then ends. A hit on a spent Heart wins.' },
   },
 };
 /** The reference card of Warlock-Slim: V2's, with the turn made of Prepare and Act. */
@@ -243,5 +365,31 @@ const REFERENCE_SLIM = {
       : r.topic === 'guard' ? { ...r, text: r.text.replace('Once a turn, a ready Guardian may move to another of your cards, without using an action.', 'As your preparation, a ready Guardian may move to another of your cards.') } : r)),
   },
 };
+/** The reference card of One Move: the whole rulebook, which is short. */
+const REFERENCE_ONEMOVE = {
+  turn: {
+    title: 'Your Turn',
+    steps: [
+      { topic: 'actions', text: 'Make one move. Then it is their turn.', actions: [
+        { topic: 'field', name: 'Play', options: ['A creature, device or your Warlock: it enters ready', 'A Guardian onto one of your cards', 'A spell into your lowest empty Chain slot'] },
+        { topic: 'chain', name: 'Use', options: ['A ready card: it turns spent', 'Attack with an attacker', 'Move a Guardian', 'Your Warlock casts your Chain'] },
+      ] },
+      { topic: 'draw', name: 'Or Rest', text: 'Draw a card, then ready all your cards. Not with an empty pile.' },
+    ],
+    instants: { topic: 'chain', name: 'Cast', text: 'I, II, III in order. Every spell.' },      // (printed down the side of the card: it has to stay short)
+    note: 'You start with your Chain Warlock in hand. The second player starts with one card more.',
+  },
+  cards: {
+    title: 'The Cards',
+    states: { topic: 'states', steps: ['Ready', 'Spent', 'Defeated'], by: 'hit', caption: 'Upright is ready; sideways is spent. Using a card spends it.' },
+    rows: [
+      { topic: 'attack', text: 'Knights, the Maniac, the Jailer and Summoned Knights attack: each hits one enemy card.' },
+      { topic: 'spent', text: 'A spent card still does what its text says. It just can’t be used.' },
+      { topic: 'guard', text: 'Enemy attacks and spells can’t touch a guarded card. A card that guards is never guarded. If a Guardian’s card leaves play, it returns to your hand.' },
+      { topic: 'pile', text: 'A defeated Warlock goes back to your hand. With nothing to do, you pass; two passes in a row end the game with no winner.' },
+    ],
+    goal: { topic: 'heart', text: 'Defeat the enemy Heart: hit it while it is spent.' },
+  },
+};
 /** The reference card of a mode: `REFERENCE` for the original game. */
-export const referenceFor = (mode = DEFAULT_MODE) => (mode === 'simple-tokyo' ? REFERENCE_SIMPLE : mode === 'warlock' ? REFERENCE_WARLOCK : mode === 'warlock2' ? REFERENCE_WARLOCK2 : mode === 'warlock-slim' ? REFERENCE_SLIM : REFERENCE);
+export const referenceFor = (mode = DEFAULT_MODE) => (mode === 'one-move' ? REFERENCE_ONEMOVE : isPrepareAct(mode) ? REFERENCE_PA : mode === 'simple-tokyo' ? REFERENCE_SIMPLE : mode === 'warlock' ? REFERENCE_WARLOCK : mode === 'warlock2' ? REFERENCE_WARLOCK2 : mode === 'warlock-slim' ? REFERENCE_SLIM : isExposureMode(mode) ? REFERENCE_EXPOSURE : REFERENCE);
