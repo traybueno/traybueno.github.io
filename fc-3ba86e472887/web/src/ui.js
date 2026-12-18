@@ -5,9 +5,9 @@
  * the result shown when the game is over. Plain DOM over the canvas.
  */
 
-import { createRefCard } from './refcard.js?v=52156d5';
-import { screenFrame, chainBackdrop, cardFan, ornament } from './title.js?v=52156d5';
-import { enterGame, leaveGame } from './phone.js?v=52156d5';
+import { createRefCard } from './refcard.js?v=0041589';
+import { screenFrame, chainBackdrop, cardFan, ornament } from './title.js?v=0041589';
+import { enterGame, leaveGame } from './phone.js?v=0041589';
 
 /** `faceOf(key)` is the finished face of a card (the canvas the table's card is textured from), so the preview shows the same words. */
 export function createUI({ faceOf, onButton, onCoverDone, onMenu }) {

@@ -13,8 +13,8 @@
  * `=s` the target turned spent, `=x` it was defeated, `=r` an Angel took the blow, `=W` the attack won. The last line is `end win=p1 turns=12` and the final position.
  * Only counts are logged for hands and piles, except the seats a `MatchLog` is given `hands` for (the browser's own games): the log never says which cards are in a hand.
  */
-import { newGame, legalMoves, apply, locate, viewFor, CARDS, deckFor, cardsFor, isV2Mode } from '../../src/index.js?v=52156d5';
-import { makeBot, PROFILES, turnLimit, BOT_VERSION, profileFor } from './bot.js?v=52156d5';
+import { newGame, legalMoves, apply, locate, viewFor, CARDS, deckFor, cardsFor, isV2Mode } from '../../src/index.js?v=0041589';
+import { makeBot, PROFILES, turnLimit, BOT_VERSION, profileFor } from './bot.js?v=0041589';
 
 const CODE = { knight: 'K', maniac: 'M', guardian: 'G', angel: 'A', lantern: 'L', portal: 'P', resolve: 'H', fireball: 'F', shift: 'S', behind: 'B', shadow: 'D', rally: 'R', kiss: 'W', warlock: 'Y', encore: 'E', finders: 'X', jailer: 'N', summoned: 'U', magicangel: 'Q', avengingangel: 'V' };
 export const LEGEND = '# fcr1 K Knight, M Maniac, G Guardian, A Angel, L Lantern, P Portal, H Resolve, F Fireball, S Shift, B Behind You, D Shadow Step, R Rally, W Kiss, Y Warlock, E Encore, X Finders; lower case = spent; G>h guards the Heart, G>n the nth card of that field';

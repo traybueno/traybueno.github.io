@@ -3,14 +3,14 @@
  * moves the cards by springs and draws the corner marks. The scene also answers where the pointer is: which cards are under it, and what point of the table.
  */
 import * as THREE from 'three';
-import { Card, SPRING } from './card.js?v=52156d5';
-import { Table } from './table.js?v=52156d5';
-import { Overlay } from './overlay.js?v=52156d5';
-import { layout, rowIndexAt, VIEW as VIEW_DESK, PHONE_VIEW, TABLE, setPhoneHand } from './layout.js?v=52156d5';
-import { phone, phoneArea } from './phone.js?v=52156d5';
-import { Fx } from './fx.js?v=52156d5';
-import { protector, inForce, affects, hasMagicAngel } from '../../src/index.js?v=52156d5';
-import { portalPulse } from './overlay.js?v=52156d5';
+import { Card, SPRING } from './card.js?v=0041589';
+import { Table } from './table.js?v=0041589';
+import { Overlay } from './overlay.js?v=0041589';
+import { layout, rowIndexAt, VIEW as VIEW_DESK, PHONE_VIEW, TABLE, setPhoneHand } from './layout.js?v=0041589';
+import { phone, phoneArea } from './phone.js?v=0041589';
+import { Fx } from './fx.js?v=0041589';
+import { protector, inForce, affects, hasMagicAngel } from '../../src/index.js?v=0041589';
+import { portalPulse } from './overlay.js?v=0041589';
 
 const CAMERA_TILT = 23;                                     // degrees off straight-down
 

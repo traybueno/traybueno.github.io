@@ -6,8 +6,8 @@
  *   build(scenario)  the position, as a game state (seat 0 is the viewer; some scenarios are the opponent's turn)
  *   SCENARIOS        [{ id, group, name, mode?, pace?, setup, after, turn, steps }]   (pace 'quick': moves made 0.25 s apart, as a quick player would)
  */
-import { newGame, legalMoves, apply } from '../../src/index.js?v=52156d5';
-import { prepare } from './match.js?v=52156d5';
+import { newGame, legalMoves, apply } from '../../src/index.js?v=0041589';
+import { prepare } from './match.js?v=0041589';
 
 export const SEED = 5;
 

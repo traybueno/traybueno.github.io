@@ -8,7 +8,7 @@
  *   Knight  its move and the best answer (depth 2);
  *   Warlock its move, the answer and its next move (depth 3, the answers and next moves cut to the best few), over two deals.
  */
-import { legalMoves, apply, isGuarded, isBound, hasPortal } from '../../src/index.js?v=52156d5';
+import { legalMoves, apply, isGuarded, isBound, hasPortal } from '../../src/index.js?v=0041589';
 
 /** What a card in play is worth, ready. Spent, it is worth less: it can't be used until a Rest, and one hit defeats it. */
 const VAL = { knight: 4, summoned: 4, maniac: 3.5, jailer: 4, guardian: 3, angel: 3.5, lantern: 4, warlock: 5, portal: 4.5, resolve: 4.5 };

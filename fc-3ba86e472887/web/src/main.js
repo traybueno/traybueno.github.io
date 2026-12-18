@@ -7,20 +7,20 @@
  * while you watch from seat 0 (`?mode=` names the mode, `?seat=1` flips the view); `?learn` opens Learn to play (tutorial.js); `?vs=anim` is the animation board (made-up positions and a menu of effects to replay, see animboard.js); the Bot vs Bot game's compact log is `fcLog()` in the console. Dev aids: ?bot=squire|knight|warlock skips the start screen, ?seed=N picks the deal, ?plies=K plays K random
  * legal moves first (a mid-game position to try things on), ?seat=0|1 fixes who is looking, key N deals a new game.
  */
-import { newGame as dealGame, legalMoves, apply, viewFor, CARDS, MODES, DEFAULT_MODE, modeOf, referenceFor, caster, isWarlockMode, isV2Mode, isSlimMode, isPrepareAct, isOneMove, isExposureMode, isWarlockBase, actors, releaseCost, releaseExposes, recoverAction, heartThreats, locate, cardName } from '../../src/index.js?v=52156d5';
-import { loadArt } from './assets.js?v=52156d5';
-import { Scene } from './scene.js?v=52156d5';
-import { Input } from './input.js?v=52156d5';
-import { createSound } from './sound.js?v=52156d5';
-import { createMusic } from './music.js?v=52156d5';
-import { createUI } from './ui.js?v=52156d5';
-import { PROFILES, BOT_VERSION } from './bot.js?v=52156d5';
-import { createBots } from './botclient.js?v=52156d5';
-import { MatchLog, turnGuard } from './match.js?v=52156d5';
-import { saveGame, savedGames, clearGames, gameFileName } from './gamelog.js?v=52156d5';
-import { SCENARIOS, build, stepMove } from './animboard.js?v=52156d5';
-import { STORY, EXPOSURE_STORY, Tutor, buildLesson } from './tutorial.js?v=52156d5';
-import { createGuide } from './guide.js?v=52156d5';
+import { newGame as dealGame, legalMoves, apply, viewFor, CARDS, MODES, DEFAULT_MODE, modeOf, referenceFor, caster, isWarlockMode, isV2Mode, isSlimMode, isPrepareAct, isOneMove, isExposureMode, isWarlockBase, actors, releaseCost, releaseExposes, recoverAction, heartThreats, locate, cardName } from '../../src/index.js?v=0041589';
+import { loadArt } from './assets.js?v=0041589';
+import { Scene } from './scene.js?v=0041589';
+import { Input } from './input.js?v=0041589';
+import { createSound } from './sound.js?v=0041589';
+import { createMusic } from './music.js?v=0041589';
+import { createUI } from './ui.js?v=0041589';
+import { PROFILES, BOT_VERSION } from './bot.js?v=0041589';
+import { createBots } from './botclient.js?v=0041589';
+import { MatchLog, turnGuard } from './match.js?v=0041589';
+import { saveGame, savedGames, clearGames, gameFileName } from './gamelog.js?v=0041589';
+import { SCENARIOS, build, stepMove } from './animboard.js?v=0041589';
+import { STORY, EXPOSURE_STORY, Tutor, buildLesson } from './tutorial.js?v=0041589';
+import { createGuide } from './guide.js?v=0041589';
 
 const params = new URLSearchParams(location.search);
 const hotseat = params.get('vs') === 'hotseat', watch = params.get('vs') === 'bots', anim = params.get('vs') === 'anim';

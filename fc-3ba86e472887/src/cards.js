@@ -97,7 +97,7 @@ export const MODES = {
   'warlock-slim': { name: 'Warlock-Slim', blurb: 'Prepare once, then act with every ready creature.', archived: true },
   'one-move': { name: 'One Move', blurb: 'One move a turn: play a card, use a ready one, or Rest.', archived: true },
   // 15 Dec 2026 (studies/2026-12-15-payoff-arc): the Warlock mode with a new way to win, offered for a playtest beside the other modes (`experimental`). Built on V2 first; moved onto the Warlock mode the same day (designer: V2 was the wrong base)
-  'chain-exposure': { name: 'Chain Exposure (test)', blurb: 'Experimental Warlock: choose your spell slots. Recover uses Magic. A ready Heart can’t be hit. Cast a full Chain to the end to expose the enemy Heart for good; your turn ends, then one hit wins.', experimental: true },
+  'chain-exposure': { name: 'Chain Exposure (test)', blurb: 'Experimental Warlock: choose your spell slots. Recover uses Magic. A ready Heart can’t be hit. Cast a full Chain to the end to expose the enemy Heart for good; your turn ends, then one hit wins.', experimental: true, archived: true },
 };
 /** Does `mode` play Warlock V2's cards (V2 itself, or Warlock-Slim, which is V2 with a different turn)? */
 export const isV2Mode = (mode) => mode === 'warlock2' || mode === 'warlock-slim';

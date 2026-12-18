@@ -9,9 +9,9 @@
  * Nothing here knows a rule: every move comes from the engine's `legalMoves`, is sent whole to `apply`, and every sentence is read from the state.
  * The log is the same format as a bot batch's observer log, so `replay` rebuilds a game from it and `analyze` (web/sim/analyze.js) reports on it.
  */
-import { legalMoves, apply, viewFor, locate, isGuarded, isBacked, protector, hasPortal, hasResolve, caster, modeOf, cardsFor, deckFor, isWarlockMode, isV2Mode, isSlimMode, isPrepareAct, isExposureMode, deliberateChain, recoverAction, CARDS, CHAIN_MAX, cardName } from '../../src/index.js?v=52156d5';
-import { LOG_SCHEMA, DEFAULT_LIMITS, POLICIES, gameFor, snapshot, keyOf } from './match.js?v=52156d5';
-import { PROFILES } from './bot.js?v=52156d5';
+import { legalMoves, apply, viewFor, locate, isGuarded, isBacked, protector, hasPortal, hasResolve, caster, modeOf, cardsFor, deckFor, isWarlockMode, isV2Mode, isSlimMode, isPrepareAct, isExposureMode, deliberateChain, recoverAction, CARDS, CHAIN_MAX, cardName } from '../../src/index.js?v=0041589';
+import { LOG_SCHEMA, DEFAULT_LIMITS, POLICIES, gameFor, snapshot, keyOf } from './match.js?v=0041589';
+import { PROFILES } from './bot.js?v=0041589';
 
 export const AGENT_VERSION = 'agent/1';
 const bare = (s) => { const { events, ...rest } = s; return rest; };

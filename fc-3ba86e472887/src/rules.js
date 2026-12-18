@@ -15,8 +15,8 @@
  * enter spent and never ready, so any hit defeats them). Nothing else is stored on a card.
  * The end of the piles, per player: the draw that empties a player's own pile discards that player's Guardians, and while their pile is empty they can bring no Guardian into play.
  */
-import { CARDS, CHAIN_MAX, HAND_SIZE, cardsFor, handLimitFor, isExposureMode, isPrepareAct, isSlimMode, isV2Mode, isWarlockMode } from './cards.js?v=52156d5';
-import { drawCards } from './state.js?v=52156d5';
+import { CARDS, CHAIN_MAX, HAND_SIZE, cardsFor, handLimitFor, isExposureMode, isPrepareAct, isSlimMode, isV2Mode, isWarlockMode } from './cards.js?v=0041589';
+import { drawCards } from './state.js?v=0041589';
 
 /** The cards a Guardian may guard. */
 const GUARDABLE = ['heart', 'knight', 'maniac', 'angel', 'avengingangel', 'lantern', 'portal', 'resolve', 'warlock', 'jailer', 'summoned'];

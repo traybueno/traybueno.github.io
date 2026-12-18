@@ -8,9 +8,9 @@
  * ({ x, y, z, yaw, spin, scale, face, dim }); a card that is `held` at a pose goes there, and is handed back to its place when the hold is released.
  */
 import * as THREE from 'three';
-import { CARDS, cardName, isGuarded } from '../../src/index.js?v=52156d5';
-import { SPRING } from './card.js?v=52156d5';
-import { handSpot, deckSpot } from './layout.js?v=52156d5';
+import { CARDS, cardName, isGuarded } from '../../src/index.js?v=0041589';
+import { SPRING } from './card.js?v=0041589';
+import { handSpot, deckSpot } from './layout.js?v=0041589';
 
 const mix = (a, b, u) => { const o = { ...b }; for (const k of ['x', 'y', 'z', 'spin', 'scale', 'face']) o[k] = (a[k] ?? 0) + ((b[k] ?? 0) - (a[k] ?? 0)) * u; return o; };
 const moved = (a, b) => ['x', 'y', 'z', 'spin', 'face'].some((k) => Math.abs((a[k] ?? 0) - (b[k] ?? 0)) > 0.05) || !!a.dim !== !!b.dim;

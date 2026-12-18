@@ -1,11 +1,11 @@
 /** Field + Chain, Restricted: the whole public surface of the engine. */
-import { DEFAULT_MODE, MODES, cardsFor, deckFor, isWarlockMode, isExposureMode } from './cards.js?v=52156d5';
-import { blankGame, viewFor } from './state.js?v=52156d5';
-import * as original from './rules.js?v=52156d5';
-import * as simple from './rules-simple.js?v=52156d5';
-import * as onemove from './rules-onemove.js?v=52156d5';
+import { DEFAULT_MODE, MODES, cardsFor, deckFor, isWarlockMode, isExposureMode } from './cards.js?v=0041589';
+import { blankGame, viewFor } from './state.js?v=0041589';
+import * as original from './rules.js?v=0041589';
+import * as simple from './rules-simple.js?v=0041589';
+import * as onemove from './rules-onemove.js?v=0041589';
 
-export { CARDS, DECK, CHAIN_MAX, HAND_SIZE, REFERENCE, MODES, DEFAULT_MODE, cardsFor, referenceFor, deckFor, isWarlockMode, isV2Mode, isSlimMode, isPrepareAct, isExposureMode, isWarlockBase, handLimitFor } from './cards.js?v=52156d5';
+export { CARDS, DECK, CHAIN_MAX, HAND_SIZE, REFERENCE, MODES, DEFAULT_MODE, cardsFor, referenceFor, deckFor, isWarlockMode, isV2Mode, isSlimMode, isPrepareAct, isExposureMode, isWarlockBase, handLimitFor } from './cards.js?v=0041589';
 export { viewFor };
 /** These read only the card itself or where it lies, so they are the same in every mode. */
 export const { locate, canAttack, inPlay, isCreature, kindOf, INSTANTS, offenceLeft } = original;
