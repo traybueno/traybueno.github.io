@@ -6,8 +6,8 @@
  *   build(scenario)  the position, as a game state (seat 0 is the viewer; some scenarios are the opponent's turn)
  *   SCENARIOS        [{ id, group, name, mode?, pace?, setup, after, turn, steps }]   (pace 'quick': moves made 0.25 s apart, as a quick player would)
  */
-import { newGame, legalMoves, apply } from '../../src/index.js?v=f54bb1c';
-import { prepare } from './match.js?v=f54bb1c';
+import { newGame, legalMoves, apply } from '../../src/index.js?v=47f5dd9';
+import { prepare } from './match.js?v=47f5dd9';
 
 export const SEED = 5;
 
@@ -138,6 +138,10 @@ export const SCENARIOS = [
   { id: 'shift-opp', group: 'Opponent spells', name: 'Their Shift takes your Guardian', turn: 1, setup: { ...OPEN, chain: { 1: ['shift'] } }, steps: [move('release'), doing('shift', (e) => e.t === 'shift')] },
   { id: 'recall-opp', group: 'Opponent spells', name: 'Their Shift returns your spell', turn: 1, setup: { ...OPEN, chain: { 1: ['shift'], 0: ['fireball', 'behind'] } }, steps: [move('release'), doing('shift', (e) => e.t === 'recall')] },
   { id: 'fireball-opp', group: 'Opponent spells', name: 'Their Fireball', turn: 1, setup: { ...OPEN, chain: { 1: ['fireball'] } }, steps: [move('release'), move('fireball', (m, g) => ours(g, m.targetId, 'knight'))] },
+  // First Light checks run on the same 3D board and engine as ordinary play.
+  { id: 'first-light-insert', group: 'First Light', name: 'Insert Fireball before Encore', mode: 'first-light', setup: { field: { 0: ['warlock', 'knight'], 1: ['knight'] }, chain: { 0: ['encore'] }, hand: { 0: ['fireball'] } }, steps: [move('wind', (m, g) => key(g, m.cardId) === 'fireball' && m.pos === 0)] },
+  { id: 'first-light-actions', group: 'First Light', name: 'Battle between spells; Encore repeats; second attack', mode: 'first-light', setup: { field: { 0: ['warlock', 'knight', 'knight'], 1: ['knight', 'knight'] }, chain: { 0: ['fireball', 'shadow', 'encore'] } }, steps: [move('release'), move('fireball', (m, g) => foe(g, m.targetId, 'guardian')), move('shadow', (m, g) => foe(g, m.targetId, 'guardian')), move('decline'), move('fireball', (m, g) => foe(g, m.targetId, 'knight')), move('shadow', (m, g) => foe(g, m.targetId, 'knight')), move('decline')] },
+  ...[['first-light-kiss', 'first-light', 'Kiss returns a ready Knight'], ['first-light-kiss-spent', 'first-light-kiss-test', 'Kiss returns a spent Knight']].map(([id, mode, name]) => ({ id, group: 'First Light', name, mode, setup: { field: { 0: ['warlock', 'knight'], 1: ['knight'] }, hand: { 0: ['kiss'] }, discard: { 1: ['knight'] } }, steps: [move('cast', (m, g) => m.spell === 'kiss' && foe(g, m.targetId, 'knight'))] })),
 ];
 
 /** The scenario's position: a dealt game with its cards set out, some tweaks, and whose turn it is. */

@@ -100,13 +100,16 @@ export const MODES = {
   'chain-exposure': { name: 'Chain Exposure (test)', blurb: 'Experimental Warlock: choose your spell slots. Recover uses Magic. A ready Heart can’t be hit. Cast a full Chain to the end to expose the enemy Heart for good; your turn ends, then one hit wins.', experimental: true, archived: true },
   // 18 Dec 2026 (designer brief README-First-Light.md): the Warlock mode with two changes, offered as the newest experimental mode
   'first-light': { name: 'First Light (test)', blurb: 'Experimental Warlock: each player starts with an Angel in play. A new spell can go into any Chain slot up to the first empty one, pushing the spells there down.', experimental: true },
+  'first-light-kiss-test': { name: 'First Light — Spent Kiss (test)', blurb: 'First Light with the same starting Angel and spell insertion. Only Witch’s Kiss changes: creatures return spent; spells still go to hand.', experimental: true },
 };
 /** Does `mode` play Warlock V2's cards (V2 itself, or Warlock-Slim, which is V2 with a different turn)? */
 export const isV2Mode = (mode) => mode === 'warlock2' || mode === 'warlock-slim';
 /** Chain Exposure (15 Dec 2026, studies/2026-12-15-payoff-arc): the Warlock deck, with a new Heart objective and revision-two preparation/recovery (rules.js `exposure`). */
 export const isExposureMode = (mode) => mode === 'chain-exposure';
 /** First Light (18 Dec 2026, experimental): the Warlock mode, except each player starts with their second Angel in play, and a spell may be inserted into the Chain (rules.js `firstLight`). */
-export const isFirstLight = (mode) => mode === 'first-light';
+export const isFirstLight = (mode) => mode === 'first-light' || isSpentKissMode(mode);
+/** Isolated First Light comparison: Kiss returns every creature spent. */
+export const isSpentKissMode = (mode) => mode === 'first-light-kiss-test';
 /** Warlock-Slim (7 Dec 2026, designer): V2 with one preparation a turn and no limit on acting but readiness. */
 export const isSlimMode = (mode) => mode === 'warlock-slim';
 /** Is `mode` one of the Warlock modes (`warlock`; `warlock2`, which is the Warlock mode plus the changes behind `v2` in rules.js; or `warlock-slim`)? */
@@ -201,7 +204,10 @@ const ONEMOVE_CARDS = {
 const ONEMOVE_ALL = Object.fromEntries(Object.entries(CARDS).map(([key, c]) => [key, { ...c, ...ONEMOVE_CARDS[key] }]));
 /** What Prepare & Act prints differently from the Warlock mode: Recover is called Rest. */
 const PA_ALL = { ...WARLOCK_ALL, resolve: { ...WARLOCK_ALL.resolve, text: 'Your Rest readies all your creatures.' } };
-export const cardsFor = (mode = DEFAULT_MODE) => (mode === 'one-move' ? ONEMOVE_ALL : isPrepareAct(mode) ? PA_ALL : mode === 'simple-tokyo' ? SIMPLE_ALL : mode === 'warlock' || isFirstLight(mode) ? WARLOCK_ALL : mode === 'warlock2' ? WARLOCK2_ALL : mode === 'warlock-slim' ? SLIM_ALL : isExposureMode(mode) ? EXPOSURE_ALL : CARDS);
+/** 20 Dec 2026 (designer): in the Warlock mode and both First Light choices the Angel answers a spell aimed at your Heart too (a Fireball on a spent Heart), not only an attack. Every other Warlock-family mode prints the old text. */
+const ANGEL_ALL = { ...WARLOCK_ALL, angel: { ...WARLOCK_ALL.angel, text: 'A hit on your Heart defeats this instead.' } };
+const SPENT_KISS_ALL = { ...ANGEL_ALL, kiss: { ...ANGEL_ALL.kiss, text: 'Take any card but a Witch’s Kiss from a discard pile or the enemy’s Chain. Creatures and devices enter play spent for you; the rest go to your hand.' } };
+export const cardsFor = (mode = DEFAULT_MODE) => (isSpentKissMode(mode) ? SPENT_KISS_ALL : mode === 'one-move' ? ONEMOVE_ALL : isPrepareAct(mode) ? PA_ALL : mode === 'simple-tokyo' ? SIMPLE_ALL : mode === 'warlock' || isFirstLight(mode) ? ANGEL_ALL : mode === 'warlock2' ? WARLOCK2_ALL : mode === 'warlock-slim' ? SLIM_ALL : isExposureMode(mode) ? EXPOSURE_ALL : CARDS);
 
 /** The reference card of simple-tokyo, in the same shape as `REFERENCE`. */
 const REFERENCE_SIMPLE = {
@@ -268,9 +274,14 @@ const REFERENCE_FIRST_LIGHT = {
   turn: {
     ...REFERENCE_WARLOCK.turn,
     steps: REFERENCE_WARLOCK.turn.steps.map((st) => (st.topic !== 'actions' ? st : { ...st, actions: st.actions.map((a) => (a.topic !== 'chain' ? a : { ...a, options: ['Deploy (a spell, into the first free slot or any slot above it; the spells there slide down)', a.options[1]] })) })),
-    note: 'You start with an Angel in play and your Chain Warlock in hand. Deploy it with Battle. Card effects never use Battle or Magic.',
+    note: 'You start with an Angel in play and your Chain Warlock in hand. Deploy it with Battle. Card effects never use Battle or Magic. Your starting Guardian is the only Guardian that ever guards your Heart: no Guardian can be placed or moved onto a Heart afterwards. A creature can’t attack a Heart the turn it arrives, and a Heart can’t be targeted again the turn it is first wounded.',
   },
   cards: REFERENCE_WARLOCK.cards,
+};
+/** First Light comparison: the isolated Kiss rule is visible on the reference too. */
+const REFERENCE_SPENT_KISS = {
+  ...REFERENCE_FIRST_LIGHT,
+  turn: { ...REFERENCE_FIRST_LIGHT.turn, instants: { ...REFERENCE_FIRST_LIGHT.turn.instants, text: 'Witch’s Kiss uses neither. Creatures return spent.' } },
 };
 /**
  * The reference card of Prepare & Act (10 Dec 2026, designer): one Prepare box (deploy any card: onto the table, or a spell into the Chain) and one Act box
@@ -408,4 +419,4 @@ const REFERENCE_ONEMOVE = {
   },
 };
 /** The reference card of a mode: `REFERENCE` for the original game. */
-export const referenceFor = (mode = DEFAULT_MODE) => (mode === 'one-move' ? REFERENCE_ONEMOVE : isPrepareAct(mode) ? REFERENCE_PA : mode === 'simple-tokyo' ? REFERENCE_SIMPLE : mode === 'warlock' ? REFERENCE_WARLOCK : isFirstLight(mode) ? REFERENCE_FIRST_LIGHT : mode === 'warlock2' ? REFERENCE_WARLOCK2 : mode === 'warlock-slim' ? REFERENCE_SLIM : isExposureMode(mode) ? REFERENCE_EXPOSURE : REFERENCE);
+export const referenceFor = (mode = DEFAULT_MODE) => (isSpentKissMode(mode) ? REFERENCE_SPENT_KISS : mode === 'one-move' ? REFERENCE_ONEMOVE : isPrepareAct(mode) ? REFERENCE_PA : mode === 'simple-tokyo' ? REFERENCE_SIMPLE : mode === 'warlock' ? REFERENCE_WARLOCK : isFirstLight(mode) ? REFERENCE_FIRST_LIGHT : mode === 'warlock2' ? REFERENCE_WARLOCK2 : mode === 'warlock-slim' ? REFERENCE_SLIM : isExposureMode(mode) ? REFERENCE_EXPOSURE : REFERENCE);

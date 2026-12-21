@@ -3,11 +3,11 @@
  * move for the player whose turn it is. Asking again about the same position returns the same promise, so a game paused while its bot was thinking plays
  * the move it had chosen. `stop` ends the thread (a new game, or leaving). Where a worker cannot run, the bot thinks on the page as it used to.
  */
-import { makeBot, PROFILES } from './bot.js?v=f54bb1c';
-import { viewFor, isExposureMode } from '../../src/index.js?v=f54bb1c';
-import { createSampler } from './sampled-view.js?v=f54bb1c';
+import { makeBot, PROFILES } from './bot.js?v=47f5dd9';
+import { viewFor, isExposureMode } from '../../src/index.js?v=47f5dd9';
+import { createSampler } from './sampled-view.js?v=47f5dd9';
 
-export function createBots(players, spawn = () => new Worker(new URL('./botworker.js?v=f54bb1c', import.meta.url), { type: 'module' })) {
+export function createBots(players, spawn = () => new Worker(new URL('./botworker.js?v=47f5dd9', import.meta.url), { type: 'module' })) {
   let worker = null, local = null, next = 0, asked = null;
   const waiting = new Map();
   const samples = players.map(p => p && createSampler(p.seed));

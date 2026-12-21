@@ -7,20 +7,20 @@
  * while you watch from seat 0 (`?mode=` names the mode, `?seat=1` flips the view); `?learn` opens Learn to play (tutorial.js; `?learn=warlock` the Warlock lesson, otherwise the lesson of `?mode=`); `?vs=anim` is the animation board (made-up positions and a menu of effects to replay, see animboard.js); the Bot vs Bot game's compact log is `fcLog()` in the console. Dev aids: ?bot=squire|knight|warlock skips the start screen, ?seed=N picks the deal, ?plies=K plays K random
  * legal moves first (a mid-game position to try things on), ?seat=0|1 fixes who is looking, key N deals a new game.
  */
-import { newGame as dealGame, legalMoves, apply, viewFor, CARDS, MODES, DEFAULT_MODE, modeOf, referenceFor, caster, isWarlockMode, isV2Mode, isSlimMode, isPrepareAct, isOneMove, isExposureMode, isFirstLight, isWarlockBase, actors, releaseCost, releaseExposes, recoverAction, heartThreats, locate, cardName } from '../../src/index.js?v=f54bb1c';
-import { loadArt } from './assets.js?v=f54bb1c';
-import { Scene } from './scene.js?v=f54bb1c';
-import { Input } from './input.js?v=f54bb1c';
-import { createSound } from './sound.js?v=f54bb1c';
-import { createMusic } from './music.js?v=f54bb1c';
-import { createUI } from './ui.js?v=f54bb1c';
-import { PROFILES, BOT_VERSION } from './bot.js?v=f54bb1c';
-import { createBots } from './botclient.js?v=f54bb1c';
-import { MatchLog, turnGuard } from './match.js?v=f54bb1c';
-import { saveGame, savedGames, clearGames, gameFileName } from './gamelog.js?v=f54bb1c';
-import { SCENARIOS, build, stepMove } from './animboard.js?v=f54bb1c';
-import { STORY, EXPOSURE_STORY, LESSONS, Tutor, buildLesson } from './tutorial.js?v=f54bb1c';
-import { createGuide } from './guide.js?v=f54bb1c';
+import { newGame as dealGame, legalMoves, apply, viewFor, CARDS, MODES, DEFAULT_MODE, modeOf, referenceFor, caster, isWarlockMode, isV2Mode, isSlimMode, isPrepareAct, isOneMove, isExposureMode, isFirstLight, isWarlockBase, actors, releaseCost, releaseExposes, recoverAction, heartThreats, locate, cardName, turnActions } from '../../src/index.js?v=47f5dd9';
+import { loadArt } from './assets.js?v=47f5dd9';
+import { Scene } from './scene.js?v=47f5dd9';
+import { Input } from './input.js?v=47f5dd9';
+import { createSound } from './sound.js?v=47f5dd9';
+import { createMusic } from './music.js?v=47f5dd9';
+import { createUI } from './ui.js?v=47f5dd9';
+import { PROFILES, BOT_VERSION } from './bot.js?v=47f5dd9';
+import { createBots } from './botclient.js?v=47f5dd9';
+import { MatchLog, turnGuard } from './match.js?v=47f5dd9';
+import { saveGame, savedGames, clearGames, gameFileName } from './gamelog.js?v=47f5dd9';
+import { SCENARIOS, build, stepMove } from './animboard.js?v=47f5dd9';
+import { STORY, EXPOSURE_STORY, LESSONS, Tutor, buildLesson } from './tutorial.js?v=47f5dd9';
+import { createGuide } from './guide.js?v=47f5dd9';
 
 const params = new URLSearchParams(location.search);
 const hotseat = params.get('vs') === 'hotseat', watch = params.get('vs') === 'bots', anim = params.get('vs') === 'anim';
@@ -145,8 +145,20 @@ try {
     const again = head.key === 'encore' ? game.castList?.[game.echo ?? 0] : null;
     return again ? `${cardName(game, again)}, repeated by Encore` : cardName(game, head.key);
   }
-  /** Warlock-Slim: whether the preparation is unused, which creatures can act (the engine's `actors`), and the spell being cast. Both players' are public. */
+  /** First Light turn permissions and current resolution; archived modes keep their existing status displays. */
   function turnStatus() {
+    const status = turnActions(game);
+    if (status) {
+      const { battle, magic, casting: spell, followUp } = status;
+      const label = (state, choices) => state === 'used' ? '✓ Used' : state === 'paused' ? 'Unused · after this attack' : `○ Unused · ${choices}`;
+      return ui.turn([
+        [MODES[modeOf(game)].name, `${status.seat === viewer ? 'Your turn' : 'Opponent’s turn'} · ${status.turn}`],
+        ['Battle', label(battle, 'Deploy / attack / recover'), battle === 'used'],
+        ['Magic', label(magic, 'Prepare / cast'), magic === 'used'],
+        ...(spell ? [['Casting', spell.encore ? spell.repeat ? `Encore → ${cardName(game, spell.key)} (${spell.repeat}/${spell.total})` : 'Encore · nothing to repeat' : `${['I', 'II', 'III'][spell.slot]} · ${cardName(game, spell.key)}`]] : []),
+        ...(followUp ? [['Second attack', `${cardName(game, locate(game, followUp.cardId).card.key)} · attack again or Skip`]] : []),
+      ], { detailed: true });
+    }
     if (exposure() && game.phase !== 'over') return ui.turn(game.turn !== viewer ? null : [
       ['Battle', game.used.field ? 'Used' : 'Deploy or attack', game.used.field],
       ['Magic', game.used.chain ? 'Used' : recoverAction(game) === 'chain' ? 'Prepare, cast or recover' : 'Prepare or cast', game.used.chain],

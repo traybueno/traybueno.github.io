@@ -5,9 +5,9 @@
  * the result shown when the game is over. Plain DOM over the canvas.
  */
 
-import { createRefCard } from './refcard.js?v=f54bb1c';
-import { screenFrame, chainBackdrop, cardFan, ornament } from './title.js?v=f54bb1c';
-import { enterGame, leaveGame } from './phone.js?v=f54bb1c';
+import { createRefCard } from './refcard.js?v=47f5dd9';
+import { screenFrame, chainBackdrop, cardFan, ornament } from './title.js?v=47f5dd9';
+import { enterGame, leaveGame } from './phone.js?v=47f5dd9';
 
 /** `faceOf(key)` is the finished face of a card (the canvas the table's card is textured from), so the preview shows the same words. */
 export function createUI({ faceOf, onButton, onCoverDone, onMenu }) {
@@ -47,6 +47,8 @@ export function createUI({ faceOf, onButton, onCoverDone, onMenu }) {
   cont.addEventListener('click', () => onCont?.());
   addEventListener('keydown', (e) => { if (e.key === 'Enter' && !cont.hidden && layer.hidden && over.hidden) { e.preventDefault(); onCont?.(); } });
   const turnBox = el('div', 'turnbox'); turnBox.hidden = true;
+  turnBox.setAttribute('role', 'status'); turnBox.setAttribute('aria-live', 'polite'); turnBox.setAttribute('aria-atomic', 'true');
+  let turnText = '';
   lessonBox.hidden = true; cover.hidden = true; over.hidden = true; start.hidden = true; hist.hidden = true; hint.style.opacity = 0;
   cover.addEventListener('pointerdown', () => { if (performance.now() - cover.shownAt > 350) { cover.hidden = true; onCoverDone(); } });
   const layer = el('div', 'layer'); layer.hidden = true;                             // the panels: one at a time, stacked so Back returns to the one before
@@ -187,9 +189,12 @@ export function createUI({ faceOf, onButton, onCoverDone, onMenu }) {
     },
     /** Is the title (or the bot chooser) up? */
     get onTitle() { return !start.hidden; },
-    /** Warlock-Slim: the turn as it stands, `[[heading, text, dim?]]`, or null to hide it. */
-    turn(rows) {
-      turnBox.hidden = !rows; if (!rows) return;
+    /** Public turn status, `[[heading, text, used?]]`, or null to hide it. Announce only changed content. */
+    turn(rows, { detailed = false } = {}) {
+      turnBox.classList.toggle('detailed', detailed);
+      turnBox.hidden = !rows;
+      const text = JSON.stringify(rows); if (text === turnText) return; turnText = text;
+      if (!rows) return;
       turnBox.replaceChildren(...rows.flatMap(([k, v, off]) => [el('div', 'k', k), el('div', off ? 'v off' : 'v', v)]));
     },
     /** Show the buttons for the moves that exist (an object of name -> move or null). `labels` renames some of them (Warlock-Slim: Release reads Cast). */

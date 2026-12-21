@@ -6,7 +6,7 @@
  *   drop    a place a source can be dropped: a card, a Chain slot, a discard pile, or the player's own field
  *   step    what happens after a drop: commit the one move left, or ask for a second choice
  */
-import { locate, CARDS, cardName, isSlimMode, isPrepareAct, isV2Mode, isWarlockBase, isExposureMode, isFirstLight, deliberateChain, isOneMove } from '../../src/index.js?v=f54bb1c';
+import { locate, CARDS, cardName, isSlimMode, isPrepareAct, isV2Mode, isWarlockBase, isExposureMode, isFirstLight, deliberateChain, isOneMove } from '../../src/index.js?v=47f5dd9';
 
 export const dropKey = {
   card: (id) => `card:${id}`,

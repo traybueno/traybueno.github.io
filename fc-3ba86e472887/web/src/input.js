@@ -3,10 +3,10 @@
  * accepted. A drop on a legal target makes that move (asking a second question in place if the move is not yet complete); a drop anywhere else lets
  * the card go back where it came from.
  */
-import { CARDS, isGuarded, locate, cardName, isSlimMode, isWarlockBase } from '../../src/index.js?v=f54bb1c';
-import { analyze, dropsOf, nextStep, dropKey, promptFor, gatherOf } from './actions.js?v=f54bb1c';
-import { fieldZone, pileZone, slotRect, handSpot } from './layout.js?v=f54bb1c';
-import { phone } from './phone.js?v=f54bb1c';
+import { CARDS, isGuarded, locate, cardName, isSlimMode, isWarlockBase } from '../../src/index.js?v=47f5dd9';
+import { analyze, dropsOf, nextStep, dropKey, promptFor, gatherOf } from './actions.js?v=47f5dd9';
+import { fieldZone, pileZone, slotRect, handSpot } from './layout.js?v=47f5dd9';
+import { phone } from './phone.js?v=47f5dd9';
 
 const MOVE_PX = 7;
 const PEEK_MS = 260;                                   // on a phone, a finger held this long on a face-up card shows it big (a phone has no hover)

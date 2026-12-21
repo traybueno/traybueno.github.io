@@ -206,7 +206,9 @@
   .turnbox { position: fixed; right: var(--side-r); top: calc(var(--table-mid, 50vh) + 62px); width: var(--side-w); z-index: 2; pointer-events: none; text-align: center; font-size: 13px; line-height: 1.35; color: #fff8dc; text-shadow: 0 0 6px #000; }
   .turnbox[hidden] { display: none; }
   .turnbox .k { margin-top: 10px; font-size: 10px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; color: #d9a441; }
+  .turnbox.detailed .v { margin-top: 3px; padding: 4px 6px; border: 1px solid #d9a44155; border-radius: 3px; background: #100d08c9; }
   .turnbox .v.off { opacity: .55; }
+  .turnbox.detailed .v.off { opacity: 1; color: #bdb5a3; border-color: #81796566; background: #100d0899; }
   html.phone:not(.portrait) .turnbox { top: max(4px, env(safe-area-inset-top)); right: auto; left: max(6px, env(safe-area-inset-left)); width: auto; max-width: 18vw; text-align: left; font-size: 10px; }
   html.phone:not(.portrait) .turnbox .k { margin-top: 3px; font-size: 8px; }
 
@@ -396,6 +398,6 @@
     setTimeout(done, 6000);
   })();
 </script>
-<script type="module" src="./web/src/main.js?v=f54bb1c"></script>
+<script type="module" src="./web/src/main.js?v=47f5dd9"></script>
 </body>
 </html>
